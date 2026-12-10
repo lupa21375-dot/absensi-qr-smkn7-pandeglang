@@ -29,6 +29,7 @@ export default function App() {
   const [toasts, setToasts] = useState([]);
 
   const viewContainerRef = useRef(null);
+  const toastIdRef = useRef(0);
 
   // Apply theme to document element
   useEffect(() => {
@@ -52,7 +53,7 @@ export default function App() {
   }, [currentTab]);
 
   const addToast = (message, type = 'info') => {
-    const id = Date.now() + Math.random();
+    const id = ++toastIdRef.current;
     setToasts((prev) => [...prev, { id, message, type }]);
     setTimeout(() => {
       removeToast(id);

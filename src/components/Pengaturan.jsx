@@ -13,6 +13,27 @@ export default function Pengaturan({ user, onLogout, onToggleTheme, theme, addTo
 
   const handleSaveSchedule = (e) => {
     e.preventDefault();
+    const toMinutes = (time) => {
+      const [hours, minutes] = String(time || '').split(':').map(Number);
+      return hours * 60 + minutes;
+    };
+    const normal = schedule.seninKamis;
+    const friday = schedule.jumat;
+    const normalValid =
+      normal &&
+      toMinutes(normal.masukBuka) < toMinutes(normal.batasTepatWaktu) &&
+      toMinutes(normal.batasTepatWaktu) <= toMinutes(normal.masukTutup) &&
+      toMinutes(normal.pulangBuka) < toMinutes(normal.pulangTutup);
+    const fridayValid =
+      friday &&
+      toMinutes(friday.masukBuka) < toMinutes(friday.batasTepatWaktu) &&
+      toMinutes(friday.batasTepatWaktu) <= toMinutes(friday.masukTutup) &&
+      toMinutes(friday.pulangBuka) < toMinutes(friday.pulangTutup);
+
+    if (!normalValid || !fridayValid) {
+      addToast('Urutan jam tidak valid. Periksa jam buka, batas terlambat, dan jam tutup.', 'error');
+      return;
+    }
     saveActiveSchedule(schedule);
     addToast('Jadwal jam absensi sekolah berhasil diperbarui!', 'success');
   };

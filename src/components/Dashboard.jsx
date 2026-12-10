@@ -55,8 +55,8 @@ export default function Dashboard({ user, onNavigate, addToast }) {
         }));
       }
 
-      // Jam malam setelah 19:30 WIB (Habis Isya): sistem otomatis bersih untuk persiapan esok hari
-      const isNightReset = devTime.jam >= 19 && devTime.menit >= 30;
+      // Jam malam setelah 19:30 (Habis Isya): sistem otomatis bersih untuk persiapan esok hari
+      const isNightReset = devTime.menit >= 19 * 60 + 30;
 
       const res = await apiCall(
         'getDashboard',
@@ -130,7 +130,7 @@ export default function Dashboard({ user, onNavigate, addToast }) {
 
   // Dynamic schedule rules
   const todayRules = getTodayScheduleRules();
-  const batasTepatWaktuStr = (todayRules.batasTepatWaktu || '07:15').replace(':', '.') + ' WIB';
+  const batasTepatWaktuStr = (todayRules.batasTepatWaktu || '07:15').replace(':', '.');
   const [cutH, cutM] = (todayRules.batasTepatWaktu || '07:15').split(':').map(Number);
   const cutoffMinutes = cutH * 60 + cutM;
 
@@ -153,7 +153,8 @@ export default function Dashboard({ user, onNavigate, addToast }) {
   const isHariAktif = data.kondisi === 'AKTIF';
   const devTime = getDeviceTime();
   const isAfterUpacaraCutoff = devTime.menit >= cutoffMinutes;
-  const isAfterMasukCutoff = devTime.menit >= 13 * 60; // 13:00 WIB
+  const [masukCutH, masukCutM] = (todayRules.masukTutup || '13:00').split(':').map(Number);
+  const isAfterMasukCutoff = devTime.menit >= masukCutH * 60 + masukCutM;
 
   // Participation logic:
   // If weekend / holiday / non-active day: everything is 0 (no false penalties on weekend!)
@@ -166,8 +167,8 @@ export default function Dashboard({ user, onNavigate, addToast }) {
     siswaIkut = data.hadir || 0;
     persenIkut = totalSiswa ? Math.round((siswaIkut / totalSiswa) * 100) : 0;
 
-    // Only mark students as "Tidak Mengikuti" after 07.18 WIB cutoff
-    // Before 07.18 WIB, students are still arriving at the gate
+    // Only mark students as "Tidak Mengikuti" after the punctuality cutoff
+    // Before the cutoff, students are still arriving at the gate
     if (isAfterUpacaraCutoff) {
       siswaTidakIkut = Math.max(0, totalSiswa - siswaIkut);
       persenTidakIkut = 100 - persenIkut;
@@ -185,12 +186,12 @@ export default function Dashboard({ user, onNavigate, addToast }) {
   const angkaAlfa = tampilkanAlfa ? (data.alfa || belumScan) : 0;
 
   const getStatusBadge = (status) => {
-    if (!status) return 'badge-gr';
-    if (status.startsWith('HADIR (TERLAMBAT')) return 'badge-late';
-    if (status.startsWith('HADIR')) return 'badge-ok';
-    if (status.startsWith('IZIN')) return 'badge-iz';
-    if (status.startsWith('ALFA')) return 'badge-al';
-    if (status.startsWith('PULANG')) return 'badge-pl';
+    const normalized = String(status || '');
+    if (normalized.startsWith('HADIR (TERLAMBAT')) return 'badge-late';
+    if (normalized.startsWith('HADIR')) return 'badge-ok';
+    if (normalized.startsWith('IZIN')) return 'badge-iz';
+    if (normalized.startsWith('ALFA')) return 'badge-al';
+    if (normalized.startsWith('PULANG')) return 'badge-pl';
     return 'badge-gr';
   };
 
@@ -354,7 +355,7 @@ export default function Dashboard({ user, onNavigate, addToast }) {
               <AlertCircle className="w-4 h-4 text-blue-600 shrink-0" />
               <span>
                 {!isHariAktif
-                  ? 'Sistem absensi dan upacara bendera akan mulai aktif pada hari Senin pukul 06.00 WIB.'
+                  ? 'Sistem absensi dan upacara bendera akan mulai aktif pada hari Senin pukul 06.00.'
                   : `Siswa yang datang terlambat (scan lewat ${batasTepatWaktuStr}) otomatis tidak dihitung sebagai peserta upacara/jumtak.`}
               </span>
             </div>
@@ -451,7 +452,7 @@ export default function Dashboard({ user, onNavigate, addToast }) {
             {tampilkanAlfa ? angkaAlfa : belumScan}
           </div>
           <span className="text-[11px] text-slate-400 font-medium mt-1 block">
-            {tampilkanAlfa ? 'Dihitung otomatis hari ini' : 'Dihitung Alfa setelah 13.00 WIB'}
+            {tampilkanAlfa ? 'Dihitung otomatis hari ini' : 'Dihitung Alfa setelah jam masuk ditutup'}
           </span>
         </div>
       </div>

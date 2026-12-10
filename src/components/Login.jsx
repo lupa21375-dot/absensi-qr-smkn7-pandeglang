@@ -140,7 +140,8 @@ export default function Login({ onLoginSuccess, addToast }) {
 
     // Check device limit (Max 2 devices per student)
     const deviceKey = 'sabsensi_devices_' + matched.kode;
-    let registeredDevices = LS.get(deviceKey) || [];
+    let registeredDevices = LS.get(deviceKey);
+    if (!Array.isArray(registeredDevices)) registeredDevices = [];
     let myDeviceId = LS.get('my_device_token');
     if (!myDeviceId) {
       myDeviceId = 'dev_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7);

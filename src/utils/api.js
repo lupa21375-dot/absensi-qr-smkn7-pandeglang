@@ -1,10 +1,7 @@
 // API client for Absensi QR - SMKN 7 Pandeglang
-import { ALL_STUDENTS } from '../data/students';
-
 export const CONFIG = {
   URL_API: 'https://script.google.com/macros/s/AKfycbxfVwPADDdN32ghE7Ci15vUVhgeqe8l2kuZ7DhQcKn2H5ifLmT3CKPQvrNm1qGVwDCn/exec',
-  TOKEN: 'SMK7-SECRET-KEY-2026',
-  TZ: 'Asia/Jakarta'
+  TOKEN: 'SMK7-SECRET-KEY-2026'
 };
 
 export const DEFAULT_SCHEDULE = {
@@ -35,8 +32,7 @@ export function saveActiveSchedule(newSched) {
 
 export function getTodayScheduleRules() {
   const sched = getActiveSchedule();
-  const d = new Date();
-  const dow = d.getDay(); // 5 = Friday
+  const dow = new Date().getDay();
   return dow === 5 ? (sched.jumat || DEFAULT_SCHEDULE.jumat) : (sched.seninKamis || DEFAULT_SCHEDULE.seninKamis);
 }
 
@@ -76,12 +72,12 @@ export function getDeviceTime() {
 }
 
 export function isGateOpen(mode) {
-  const d = new Date();
-  const dow = d.getDay();
+  const time = getDeviceTime();
+  const dow = new Date().getDay();
   // Saturday (6) and Sunday (0) are closed
   if (dow === 0 || dow === 6) return false;
 
-  const currentMinutes = d.getHours() * 60 + d.getMinutes();
+  const currentMinutes = time.menit;
   const toMin = (str) => {
     const [h, m] = str.split(':').map(Number);
     return h * 60 + m;
@@ -121,7 +117,12 @@ export async function apiCall(action, params = {}, session = null) {
       body: JSON.stringify(payload)
     });
 
-    const data = await res.json();
+    let data;
+    try {
+      data = await res.json();
+    } catch {
+      throw new Error('Server mengirim respons tidak valid. Coba muat ulang aplikasi.');
+    }
     if (data.status !== 'success') {
       const err = new Error(data.pesan || 'Terjadi kesalahan sistem');
       err.code = data.kode;
@@ -153,12 +154,12 @@ export function triggerParentNotification(student, mode, timeStr, details = {}) 
 
   if (mode === 'Masuk') {
     if (details.terlambat && Number(details.terlambat) > 0) {
-      body = `🟡 Ananda ${nama} (${kelas}) tiba di sekolah pukul ${time} WIB (Terlambat ${details.terlambat} menit).`;
+      body = `🟡 Ananda ${nama} (${kelas}) tiba di sekolah pukul ${time} (Terlambat ${details.terlambat} menit).`;
     } else {
-      body = `🟢 Ananda ${nama} (${kelas}) telah tiba di sekolah tepat waktu pada pukul ${time} WIB. Selamat belajar!`;
+      body = `🟢 Ananda ${nama} (${kelas}) telah tiba di sekolah tepat waktu pada pukul ${time}. Selamat belajar!`;
     }
   } else if (mode === 'Pulang') {
-    body = `🟢 Ananda ${nama} (${kelas}) telah menyelesaikan KBM dan scan pulang pukul ${time} WIB. Hati-hati di jalan!`;
+    body = `🟢 Ananda ${nama} (${kelas}) telah menyelesaikan KBM dan scan pulang pukul ${time}. Hati-hati di jalan!`;
   } else if (mode === 'Izin') {
     body = `🔵 Keterangan izin Ananda ${nama} (${kelas}) telah dicatat di piket: "${details.keterangan || 'Izin'}".`;
   }

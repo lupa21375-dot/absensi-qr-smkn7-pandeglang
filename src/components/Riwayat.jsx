@@ -31,19 +31,20 @@ export default function Riwayat({ user, addToast }) {
   }, []);
 
   const getStatusBadge = (status) => {
-    if (status.startsWith('HADIR (TERLAMBAT')) return 'badge-late';
-    if (status.startsWith('HADIR')) return 'badge-ok';
-    if (status.startsWith('IZIN')) return 'badge-iz';
-    if (status.startsWith('ALFA')) return 'badge-al';
-    if (status.startsWith('PULANG')) return 'badge-pl';
+    const normalized = String(status || '');
+    if (normalized.startsWith('HADIR (TERLAMBAT')) return 'badge-late';
+    if (normalized.startsWith('HADIR')) return 'badge-ok';
+    if (normalized.startsWith('IZIN')) return 'badge-iz';
+    if (normalized.startsWith('ALFA')) return 'badge-al';
+    if (normalized.startsWith('PULANG')) return 'badge-pl';
     return 'badge-gr';
   };
 
   const filtered = riwayat.filter(
     (r) =>
       !search ||
-      r.nama.toLowerCase().includes(search.toLowerCase()) ||
-      r.kelas.toLowerCase().includes(search.toLowerCase())
+      String(r?.nama || '').toLowerCase().includes(search.toLowerCase()) ||
+      String(r?.kelas || '').toLowerCase().includes(search.toLowerCase())
   );
 
   return (

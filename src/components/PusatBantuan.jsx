@@ -7,11 +7,11 @@ export default function PusatBantuan({ user }) {
   const GUIDES = [
     {
       title: '1. Scan Masuk (Pagi)',
-      desc: 'Pilih tab Masuk, arahkan kamera ke kartu QR siswa. Jendela scan dibuka pukul 06.00 – 13.00 WIB. Siswa yang scan sebelum pukul 07.18 WIB tercatat HADIR tepat waktu. Siswa yang scan mulai pukul 07.18 WIB otomatis tercatat HADIR (TERLAMBAT X menit) dengan durasi telat yang dihitung sistem.'
+      desc: 'Pilih tab Masuk, arahkan kamera ke kartu QR siswa. Jendela scan dibuka pukul 06.00 – 13.00. Siswa yang scan sebelum batas toleransi tercatat HADIR tepat waktu. Siswa yang scan setelah batas toleransi tercatat HADIR (TERLAMBAT) dengan durasi telat yang dihitung sistem.'
     },
     {
       title: '2. Scan Pulang (Sore)',
-      desc: 'Pilih tab Pulang. Jendela dibuka pukul 15.30 – 18.00 WIB. Syarat utama: siswa harus sudah melakukan scan masuk pada pagi hari. Jika belum pernah scan masuk, sistem akan menolak scan pulang.'
+      desc: 'Pilih tab Pulang. Jendela dibuka pukul 15.30 – 18.00. Syarat utama: siswa harus sudah melakukan scan masuk pada pagi hari. Jika belum pernah scan masuk, sistem akan menolak scan pulang.'
     },
     {
       title: '3. Scan Izin (Di Sekolah & Dari Rumah)',

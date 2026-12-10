@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Clock, Shield, Moon, Sun, CircleDot } from 'lucide-react';
+import { Clock, Shield, Moon, Sun, Download } from 'lucide-react';
 import { getDeviceTime, isGateOpen } from '../utils/api';
 import { NAV_ITEMS } from './Sidebar';
 
@@ -90,6 +90,15 @@ export default function Header({ currentTab, user, onToggleTheme, theme }) {
         </div>
 
         {/* Theme Toggle */}
+        {installPrompt && (
+          <button
+            onClick={handleInstallClick}
+            title="Pasang aplikasi ke perangkat"
+            className="p-2 rounded-full bg-[#172B4D] text-white hover:bg-[#315E9E] transition-colors shadow-sm cursor-pointer"
+          >
+            <Download className="w-4 h-4" />
+          </button>
+        )}
         <button
           onClick={onToggleTheme}
           title="Ubah Mode Terang / Gelap"

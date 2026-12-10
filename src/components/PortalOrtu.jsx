@@ -30,6 +30,7 @@ export default function PortalOrtu({ user, onLogout, addToast }) {
   const [liveStatus, setLiveStatus] = useState(null);
   const [loadingLive, setLoadingLive] = useState(false);
   const lastStatusRef = useRef(null);
+  const isFetchingStatusRef = useRef(false);
 
   // Play clean chime sound
   const playNotificationSound = () => {
@@ -38,6 +39,40 @@ export default function PortalOrtu({ user, onLogout, addToast }) {
       audio.play().catch(() => {});
     } catch {}
   };
+
+  async function triggerNativeNotification(title, body) {
+    if (typeof window === 'undefined' || !('Notification' in window) || Notification.permission !== 'granted') {
+      return false;
+    }
+
+    const options = {
+      body,
+      icon: './logo.png',
+      badge: './logo.png',
+      vibrate: [200, 100, 200],
+      tag: `notif_${Date.now()}`
+    };
+
+    if ('serviceWorker' in navigator) {
+      try {
+        const registration = await navigator.serviceWorker.getRegistration();
+        if (registration?.showNotification) {
+          await registration.showNotification(title, options);
+          return true;
+        }
+      } catch (err) {
+        console.warn('Service worker notification failed:', err);
+      }
+    }
+
+    try {
+      new Notification(title, options);
+      return true;
+    } catch (err) {
+      console.warn('Parent notification could not be displayed:', err);
+      return false;
+    }
+  }
 
   // Generate child's digital QR card
   useEffect(() => {
@@ -52,7 +87,8 @@ export default function PortalOrtu({ user, onLogout, addToast }) {
 
   // Load notification history
   const loadLocalNotifications = () => {
-    const allNotifs = LS.get('sabsensi_notif_log') || [];
+    const savedNotifs = LS.get('sabsensi_notif_log');
+    const allNotifs = Array.isArray(savedNotifs) ? savedNotifs : [];
     const childNotifs = allNotifs.filter((n) => n.studentKode === siswa?.kode);
     setNotifications(childNotifs);
   };
@@ -63,7 +99,8 @@ export default function PortalOrtu({ user, onLogout, addToast }) {
 
   // Realtime Polling Status dari Backend Google Spreadsheet
   const fetchLiveStatus = async (isManual = false) => {
-    if (!siswa?.kode) return;
+    if (!siswa?.kode || isFetchingStatusRef.current) return;
+    isFetchingStatusRef.current = true;
     if (isManual) setLoadingLive(true);
     try {
       const res = await apiCall('getStatusOrtu', { kode: siswa.kode, _t: Date.now() });
@@ -76,16 +113,17 @@ export default function PortalOrtu({ user, onLogout, addToast }) {
           const title = 'S-Absensi QR — SMKN 7 Pandeglang';
           let body = '';
           if (res.statusPresensi === 'MASUK') {
-            body = `🟢 Ananda ${siswa.nama} telah tiba di sekolah pukul ${res.jamMasuk} WIB.`;
+            body = `🟢 Ananda ${siswa.nama} telah tiba di sekolah pukul ${res.jamMasuk}.`;
           } else if (res.statusPresensi === 'PULANG') {
-            body = `🟢 Ananda ${siswa.nama} telah scan pulang sekolah pukul ${res.jamPulang} WIB.`;
+            body = `🟢 Ananda ${siswa.nama} telah scan pulang sekolah pukul ${res.jamPulang} sesuai jam perangkat.`;
           } else if (res.statusPresensi === 'IZIN') {
             body = `🔵 Izin Ananda ${siswa.nama} telah tercatat: "${res.keteranganIzin}".`;
           }
 
           if (body) {
-            triggerNativeNotification(title, body);
-            const currentLogs = LS.get('sabsensi_notif_log') || [];
+            await triggerNativeNotification(title, body);
+            const savedLogs = LS.get('sabsensi_notif_log');
+            const currentLogs = Array.isArray(savedLogs) ? savedLogs : [];
             LS.set('sabsensi_notif_log', [
               {
                 studentKode: siswa.kode,
@@ -106,6 +144,7 @@ export default function PortalOrtu({ user, onLogout, addToast }) {
     } catch (err) {
       console.warn('Live status check:', err);
     } finally {
+      isFetchingStatusRef.current = false;
       if (isManual) setLoadingLive(false);
     }
   };
@@ -118,29 +157,6 @@ export default function PortalOrtu({ user, onLogout, addToast }) {
     }, 20000);
     return () => clearInterval(timer);
   }, [siswa?.kode]);
-
-  const triggerNativeNotification = (title, body) => {
-    if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
-      const options = {
-        body,
-        icon: './logo.png',
-        badge: './logo.png',
-        vibrate: [200, 100, 200],
-        tag: `notif_${Date.now()}`
-      };
-      try {
-        new Notification(title, options);
-      } catch {
-        if (navigator.serviceWorker && navigator.serviceWorker.controller) {
-          navigator.serviceWorker.controller.postMessage({
-            type: 'SHOW_NOTIFICATION',
-            title,
-            ...options
-          });
-        }
-      }
-    }
-  };
 
   const requestNotificationPermission = async () => {
     if (!('Notification' in window)) {
@@ -166,8 +182,10 @@ export default function PortalOrtu({ user, onLogout, addToast }) {
   const showTestNotification = () => {
     playNotificationSound();
     const title = 'S-Absensi QR — SMKN 7 Pandeglang';
-    const body = `🟢 Notifikasi aktif! Anda akan menerima pemberitahuan otomatis setiap kali ${siswa?.nama || 'Ananda'} melakukan scan absensi di sekolah.`;
-    triggerNativeNotification(title, body);
+    const body = `🟢 Notifikasi aktif! Portal ini akan memeriksa status absensi ${siswa?.nama || 'Ananda'} saat tetap terbuka.`;
+    triggerNativeNotification(title, body).then((shown) => {
+      if (!shown) addToast('Notifikasi tidak dapat ditampilkan di browser ini.', 'error');
+    });
   };
 
   const latestNotif = notifications[0];
@@ -224,8 +242,8 @@ export default function PortalOrtu({ user, onLogout, addToast }) {
             </h4>
             <p className="text-xs opacity-80">
               {notifEnabled
-                ? 'Pemberitahuan muncul di atas layar HP setiap kali ananda scan.'
-                : 'Izinkan notifikasi agar laporan absensi muncul otomatis dari atas layar HP.'}
+                ? 'Status diperiksa berkala saat portal terbuka. Notifikasi tidak masuk saat portal ditutup.'
+                : 'Izinkan browser menampilkan pemberitahuan saat portal memeriksa status absensi.'}
             </p>
           </div>
         </div>
@@ -304,9 +322,9 @@ export default function PortalOrtu({ user, onLogout, addToast }) {
                   </span>
                 </div>
                 <p className="text-xs text-emerald-800 leading-relaxed font-medium">
-                  {liveStatus.statusPresensi === 'MASUK' && `Ananda telah tiba di sekolah pada pukul ${liveStatus.jamMasuk} WIB.`}
-                  {liveStatus.statusPresensi === 'PULANG' && `Ananda telah scan pulang pada pukul ${liveStatus.jamPulang} WIB.`}
-                  {liveStatus.statusPresensi === 'IZIN' && `Keterangan izin: "${liveStatus.keteranganIzin}" (Pukul ${liveStatus.jamIzin} WIB).`}
+                  {liveStatus.statusPresensi === 'MASUK' && `Ananda telah tiba di sekolah pada pukul ${liveStatus.jamMasuk}.`}
+                  {liveStatus.statusPresensi === 'PULANG' && `Ananda telah scan pulang pada pukul ${liveStatus.jamPulang}.`}
+                  {liveStatus.statusPresensi === 'IZIN' && `Keterangan izin: "${liveStatus.keteranganIzin}" (Pukul ${liveStatus.jamIzin}).`}
                 </p>
                 <span className="text-[10px] text-emerald-600 font-mono block">
                   Status Terverifikasi Sistem SMKN 7 Pandeglang
@@ -324,7 +342,7 @@ export default function PortalOrtu({ user, onLogout, addToast }) {
                   {latestNotif.body}
                 </p>
                 <span className="text-[10px] text-emerald-600 font-mono block">
-                  Waktu: {new Date(latestNotif.timestamp).toLocaleTimeString('id-ID')} WIB
+                  Waktu: {new Date(latestNotif.timestamp).toLocaleTimeString('id-ID')}
                 </span>
               </div>
             ) : (

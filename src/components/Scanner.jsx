@@ -11,7 +11,7 @@ import {
   XCircle,
   QrCode
 } from 'lucide-react';
-import { apiCall, triggerParentNotification } from '../utils/api';
+import { apiCall, getTodayScheduleRules, isGateOpen, triggerParentNotification } from '../utils/api';
 import { ALL_STUDENTS } from '../data/students';
 import { playSuccessBeep, playErrorBuzz, triggerHaptic } from '../utils/audio';
 
@@ -43,6 +43,12 @@ export default function Scanner({ user, addToast }) {
   const laserRef = useRef(null);
   const modalRef = useRef(null);
   const isMountedRef = useRef(true);
+  const todayRules = getTodayScheduleRules();
+  const modeHours = {
+    Masuk: `${todayRules.masukBuka || '06:00'} – ${todayRules.masukTutup || '13:00'}`,
+    Pulang: `${todayRules.pulangBuka || '15:30'} – ${todayRules.pulangTutup || '18:00'}`,
+    Izin: '06:00 – 18:00'
+  };
 
   // Laser animation loop
   useEffect(() => {
@@ -174,6 +180,14 @@ export default function Scanner({ user, addToast }) {
 
   // Submit scan to backend
   const processAttendance = async (code) => {
+    if (!isGateOpen(mode)) {
+      addToast(`Waktu scan ${mode.toLowerCase()} sedang tidak aktif`, 'error');
+      playErrorBuzz();
+      triggerHaptic(false);
+      resumeScanning();
+      return;
+    }
+
     if (mode === 'Izin' && !keterangan.trim()) {
       addToast('Keterangan izin wajib diisi terlebih dahulu', 'error');
       playErrorBuzz();
@@ -290,7 +304,7 @@ export default function Scanner({ user, addToast }) {
           <span>
             Jam {mode.toLowerCase()}:{' '}
             <strong className="text-[#172B4D]">
-              {MODES.find((m) => m.id === mode)?.hours} WIB
+              {modeHours[mode]}
             </strong>
           </span>
         </span>
@@ -456,7 +470,7 @@ export default function Scanner({ user, addToast }) {
                   </p>
                 </div>
                 <div className="py-1 text-3xl font-heading font-extrabold text-[#172B4D] tabular-nums">
-                  {scanResult.data?.jam ? scanResult.data.jam.replace('.', ':') : ''} WIB
+                  {scanResult.data?.jam ? scanResult.data.jam.replace('.', ':') : ''}
                 </div>
                 <span className="inline-block text-xs font-bold px-3 py-1 rounded-full badge-ok">
                   {scanResult.data?.statusAbsen}
