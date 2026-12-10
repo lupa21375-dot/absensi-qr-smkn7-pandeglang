@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
-import { Settings, Lock, Sun, Moon, LogOut, ShieldCheck, Check, Clock, Calendar, RotateCcw } from 'lucide-react';
-import { apiCall, getActiveSchedule, saveActiveSchedule, DEFAULT_SCHEDULE } from '../utils/api';
+import React, { useState, useEffect } from 'react';
+import { Lock, Sun, Moon, LogOut, ShieldCheck, Check, Clock, Calendar, RotateCcw } from 'lucide-react';
+import { apiCall, getActiveSchedule, saveActiveSchedule, syncJadual, DEFAULT_SCHEDULE } from '../utils/api';
 
 export default function Pengaturan({ user, onLogout, onToggleTheme, theme, addToast }) {
   const [oldPw, setOldPw] = useState('');
@@ -10,6 +10,34 @@ export default function Pengaturan({ user, onLogout, onToggleTheme, theme, addTo
   // Flexible Schedule State (Admin Only)
   const isAdmin = user?.role === 'admin';
   const [schedule, setSchedule] = useState(() => getActiveSchedule());
+  const [savingSchedule, setSavingSchedule] = useState(false);
+
+  // Muat jadual terkini dari server (jadual berlaku untuk semua peranti).
+  useEffect(() => {
+    let active = true;
+    syncJadual()
+      .then((jadual) => {
+        if (active) setSchedule(jadual);
+      })
+      .catch((err) => {
+        if (active) addToast(err.message || 'Gagal memuat jadwal sekolah dari server', 'error');
+      });
+    return () => {
+      active = false;
+    };
+  }, [addToast]);
+
+  const simpanKeServer = async (jadual, pesanBerjaya, jenis = 'success') => {
+    setSavingSchedule(true);
+    try {
+      setSchedule(await saveActiveSchedule(jadual));
+      addToast(pesanBerjaya, jenis);
+    } catch (err) {
+      addToast(err.message || 'Gagal menyimpan jadwal ke server', 'error');
+    } finally {
+      setSavingSchedule(false);
+    }
+  };
 
   const handleSaveSchedule = (e) => {
     e.preventDefault();
@@ -21,12 +49,12 @@ export default function Pengaturan({ user, onLogout, onToggleTheme, theme, addTo
     const friday = schedule.jumat;
     const normalValid =
       normal &&
-      toMinutes(normal.masukBuka) < toMinutes(normal.batasTepatWaktu) &&
+      toMinutes(normal.masukBuka) <= toMinutes(normal.batasTepatWaktu) &&
       toMinutes(normal.batasTepatWaktu) <= toMinutes(normal.masukTutup) &&
       toMinutes(normal.pulangBuka) < toMinutes(normal.pulangTutup);
     const fridayValid =
       friday &&
-      toMinutes(friday.masukBuka) < toMinutes(friday.batasTepatWaktu) &&
+      toMinutes(friday.masukBuka) <= toMinutes(friday.batasTepatWaktu) &&
       toMinutes(friday.batasTepatWaktu) <= toMinutes(friday.masukTutup) &&
       toMinutes(friday.pulangBuka) < toMinutes(friday.pulangTutup);
 
@@ -34,14 +62,11 @@ export default function Pengaturan({ user, onLogout, onToggleTheme, theme, addTo
       addToast('Urutan jam tidak valid. Periksa jam buka, batas terlambat, dan jam tutup.', 'error');
       return;
     }
-    saveActiveSchedule(schedule);
-    addToast('Jadwal jam absensi sekolah berhasil diperbarui!', 'success');
+    simpanKeServer(schedule, 'Jadwal jam absensi sekolah berhasil diperbarui untuk semua perangkat!');
   };
 
   const handleResetSchedule = () => {
-    setSchedule(DEFAULT_SCHEDULE);
-    saveActiveSchedule(DEFAULT_SCHEDULE);
-    addToast('Jadwal absensi dikembalikan ke standar default sekolah.', 'info');
+    simpanKeServer(DEFAULT_SCHEDULE, 'Jadwal absensi dikembalikan ke standar default sekolah.', 'info');
   };
 
   const handleChangePassword = async (e) => {
@@ -109,13 +134,14 @@ export default function Pengaturan({ user, onLogout, onToggleTheme, theme, addTo
                   Pengaturan Jam Absensi Sekolah
                 </h4>
                 <p className="text-[11px] text-slate-500">
-                  Tentukan jam masuk, batas toleransi terlambat, dan jam pulang secara mandiri.
+                  Atur jam masuk/pulang dan batas terlambat untuk semua perangkat. Scan izin tetap terbuka sepanjang hari sekolah aktif.
                 </p>
               </div>
             </div>
             <button
               type="button"
               onClick={handleResetSchedule}
+              disabled={savingSchedule}
               className="text-[11px] font-semibold text-slate-500 hover:text-[#315E9E] flex items-center gap-1 cursor-pointer"
             >
               <RotateCcw className="w-3 h-3" />
@@ -130,7 +156,7 @@ export default function Pengaturan({ user, onLogout, onToggleTheme, theme, addTo
                 <Calendar className="w-4 h-4 text-[#315E9E]" />
                 <span className="text-xs font-bold text-[#172B4D]">Hari Kerja Normal (Senin – Kamis)</span>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-600 mb-1">Buka Scan Masuk</label>
                   <input
@@ -152,7 +178,7 @@ export default function Pengaturan({ user, onLogout, onToggleTheme, theme, addTo
                   </label>
                   <input
                     type="time"
-                    value={schedule.seninKamis?.batasTepatWaktu || '07:15'}
+                    value={schedule.seninKamis?.batasTepatWaktu || '07:18'}
                     onChange={(e) =>
                       setSchedule((prev) => ({
                         ...prev,
@@ -160,6 +186,21 @@ export default function Pengaturan({ user, onLogout, onToggleTheme, theme, addTo
                       }))
                     }
                     className="input-field text-xs font-mono font-bold border-emerald-300 bg-emerald-50/50"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Tutup Scan Masuk</label>
+                  <input
+                    type="time"
+                    value={schedule.seninKamis?.masukTutup || '13:00'}
+                    onChange={(e) =>
+                      setSchedule((prev) => ({
+                        ...prev,
+                        seninKamis: { ...prev.seninKamis, masukTutup: e.target.value }
+                      }))
+                    }
+                    className="input-field text-xs font-mono font-bold"
                     required
                   />
                 </div>
@@ -178,6 +219,21 @@ export default function Pengaturan({ user, onLogout, onToggleTheme, theme, addTo
                     required
                   />
                 </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Tutup Scan Pulang</label>
+                  <input
+                    type="time"
+                    value={schedule.seninKamis?.pulangTutup || '18:00'}
+                    onChange={(e) =>
+                      setSchedule((prev) => ({
+                        ...prev,
+                        seninKamis: { ...prev.seninKamis, pulangTutup: e.target.value }
+                      }))
+                    }
+                    className="input-field text-xs font-mono font-bold"
+                    required
+                  />
+                </div>
               </div>
             </div>
 
@@ -187,14 +243,29 @@ export default function Pengaturan({ user, onLogout, onToggleTheme, theme, addTo
                 <Calendar className="w-4 h-4 text-amber-700" />
                 <span className="text-xs font-bold text-amber-900">Hari Khusus Jumat (Jum'at Taqwa / Jumtak)</span>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-[11px] font-semibold text-amber-900 mb-1">Buka Scan Masuk</label>
+                  <input
+                    type="time"
+                    value={schedule.jumat?.masukBuka || '06:00'}
+                    onChange={(e) =>
+                      setSchedule((prev) => ({
+                        ...prev,
+                        jumat: { ...prev.jumat, masukBuka: e.target.value }
+                      }))
+                    }
+                    className="input-field text-xs font-mono font-bold"
+                    required
+                  />
+                </div>
                 <div>
                   <label className="block text-[11px] font-semibold text-amber-900 mb-1">
                     Batas Tepat Waktu Jumtak
                   </label>
                   <input
                     type="time"
-                    value={schedule.jumat?.batasTepatWaktu || '07:00'}
+                    value={schedule.jumat?.batasTepatWaktu || '07:18'}
                     onChange={(e) =>
                       setSchedule((prev) => ({
                         ...prev,
@@ -206,16 +277,46 @@ export default function Pengaturan({ user, onLogout, onToggleTheme, theme, addTo
                   />
                 </div>
                 <div>
+                  <label className="block text-[11px] font-semibold text-amber-900 mb-1">Tutup Scan Masuk</label>
+                  <input
+                    type="time"
+                    value={schedule.jumat?.masukTutup || '13:00'}
+                    onChange={(e) =>
+                      setSchedule((prev) => ({
+                        ...prev,
+                        jumat: { ...prev.jumat, masukTutup: e.target.value }
+                      }))
+                    }
+                    className="input-field text-xs font-mono font-bold"
+                    required
+                  />
+                </div>
+                <div>
                   <label className="block text-[11px] font-semibold text-amber-900 mb-1">
                     Buka Scan Pulang (Pasca Shalat)
                   </label>
                   <input
                     type="time"
-                    value={schedule.jumat?.pulangBuka || '11:30'}
+                    value={schedule.jumat?.pulangBuka || '15:30'}
                     onChange={(e) =>
                       setSchedule((prev) => ({
                         ...prev,
                         jumat: { ...prev.jumat, pulangBuka: e.target.value }
+                      }))
+                    }
+                    className="input-field text-xs font-mono font-bold"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-amber-900 mb-1">Tutup Scan Pulang</label>
+                  <input
+                    type="time"
+                    value={schedule.jumat?.pulangTutup || '18:00'}
+                    onChange={(e) =>
+                      setSchedule((prev) => ({
+                        ...prev,
+                        jumat: { ...prev.jumat, pulangTutup: e.target.value }
                       }))
                     }
                     className="input-field text-xs font-mono font-bold"
@@ -227,10 +328,11 @@ export default function Pengaturan({ user, onLogout, onToggleTheme, theme, addTo
 
             <button
               type="submit"
-              className="btn-primary py-2.5 px-4 rounded-xl text-xs font-bold w-full cursor-pointer flex items-center justify-center gap-2"
+              disabled={savingSchedule}
+              className="btn-primary py-2.5 px-4 rounded-xl text-xs font-bold w-full cursor-pointer flex items-center justify-center gap-2 disabled:opacity-60"
             >
               <Check className="w-4 h-4" />
-              <span>Terapkan & Simpan Jadwal Sekolah</span>
+              <span>{savingSchedule ? 'Menyimpan ke Server...' : 'Terapkan & Simpan Jadwal Sekolah'}</span>
             </button>
           </form>
         </div>

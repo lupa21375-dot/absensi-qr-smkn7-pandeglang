@@ -2,7 +2,6 @@ import React, { useState, useEffect, useRef } from 'react';
 import gsap from 'gsap';
 import { LogIn, Wifi, User, Lock, HeartHandshake, Users, Smartphone, KeyRound, QrCode } from 'lucide-react';
 import { apiCall, CONFIG, LS } from '../utils/api';
-import { ALL_STUDENTS } from '../data/students';
 import { playSuccessBeep, playErrorBuzz, triggerHaptic } from '../utils/audio';
 
 export default function Login({ onLoginSuccess, addToast }) {
@@ -88,6 +87,9 @@ export default function Login({ onLoginSuccess, addToast }) {
       playSuccessBeep();
       triggerHaptic(true);
       addToast(`Selamat datang, ${res.nama}!`, 'success');
+      if (res.harusGantiPassword) {
+        setTimeout(() => addToast('Demi keamanan, segera ganti password Anda di menu Pengaturan.', 'error'), 600);
+      }
       onLoginSuccess({
         username: res.username,
         nama: res.nama,
@@ -112,9 +114,19 @@ export default function Login({ onLoginSuccess, addToast }) {
     }
   };
 
-  const handleLoginOrtu = (e) => {
+  // Identitas peranti ini (untuk had 2 peranti wali murid, disemak di server).
+  const idPerangkat = () => {
+    let id = LS.get('my_device_token');
+    if (!id) {
+      id = 'dev_' + (crypto.randomUUID ? crypto.randomUUID() : Date.now() + '_' + Math.random().toString(36).slice(2));
+      LS.set('my_device_token', id);
+    }
+    return id;
+  };
+
+  const handleLoginOrtu = async (e) => {
     if (e) e.preventDefault();
-    const cleanNama = namaSiswa.trim().toLowerCase();
+    const cleanNama = namaSiswa.trim();
     const cleanKode = kodeSiswa.trim().toUpperCase();
 
     if (!cleanNama || !cleanKode) {
@@ -124,65 +136,45 @@ export default function Login({ onLoginSuccess, addToast }) {
       return;
     }
 
-    const matched = ALL_STUDENTS.find(
-      (s) => s.nama.trim().toLowerCase() === cleanNama && s.kode.trim().toUpperCase() === cleanKode
-    );
-
-    if (!matched) {
-      addToast('Identitas siswa atau kode kartu tidak cocok. Pastikan nama sesuai data sekolah.', 'error');
+    setLoading(true);
+    try {
+      const res = await apiCall('loginOrtu', { nama: cleanNama, kode: cleanKode, deviceId: idPerangkat() });
+      playSuccessBeep();
+      triggerHaptic(true);
+      addToast(`Selamat datang, Wali Murid dari ${res.siswa?.nama || cleanNama}!`, 'success');
+      onLoginSuccess({
+        username: res.username,
+        nama: res.nama,
+        role: 'ortu',
+        siswa: res.siswa,
+        dbUrl: ''
+      }, res.sesi);
+    } catch (err) {
       playErrorBuzz();
       triggerHaptic(false);
+      addToast(err.message || 'Login wali murid gagal', 'error');
       if (formRef.current) {
         gsap.fromTo(formRef.current, { x: -10 }, { x: 0, duration: 0.5, ease: 'elastic.out(1, 0.25)' });
       }
-      return;
+    } finally {
+      setLoading(false);
     }
-
-    // Check device limit (Max 2 devices per student)
-    const deviceKey = 'sabsensi_devices_' + matched.kode;
-    let registeredDevices = LS.get(deviceKey);
-    if (!Array.isArray(registeredDevices)) registeredDevices = [];
-    let myDeviceId = LS.get('my_device_token');
-    if (!myDeviceId) {
-      myDeviceId = 'dev_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7);
-      LS.set('my_device_token', myDeviceId);
-    }
-
-    if (!registeredDevices.includes(myDeviceId)) {
-      if (registeredDevices.length >= 2) {
-        addToast('Batas maksimal 2 perangkat wali murid untuk ananda ini telah tercapai.', 'error');
-        playErrorBuzz();
-        triggerHaptic(false);
-        return;
-      }
-      registeredDevices.push(myDeviceId);
-      LS.set(deviceKey, registeredDevices);
-    }
-
-    playSuccessBeep();
-    triggerHaptic(true);
-    addToast(`Selamat datang, Wali Murid dari ${matched.nama}!`, 'success');
-
-    onLoginSuccess({
-      username: matched.kode,
-      nama: `Wali Murid (${matched.nama})`,
-      role: 'ortu',
-      siswa: matched,
-      dbUrl: ''
-    }, 'sesi_ortu_' + matched.kode);
   };
 
   const testConnection = async () => {
     setTestingConn(true);
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 10000);
     try {
-      const res = await fetch(CONFIG.URL_API);
+      const res = await fetch(CONFIG.URL_API, { signal: controller.signal });
       const data = await res.json();
       playSuccessBeep();
       addToast(`Server OK: ${data.layanan || 'Absensi QR SMKN 7 Pandeglang'}`, 'success');
     } catch (err) {
       playErrorBuzz();
-      addToast(`Koneksi Gagal: ${err.message}`, 'error');
+      addToast(`Koneksi Gagal: ${err.name === 'AbortError' ? 'Server tidak merespons dalam 10 detik.' : err.message}`, 'error');
     } finally {
+      clearTimeout(timeout);
       setTestingConn(false);
     }
   };
@@ -390,7 +382,7 @@ export default function Login({ onLoginSuccess, addToast }) {
                       type="text"
                       value={kodeSiswa}
                       onChange={(e) => setKodeSiswa(e.target.value.toUpperCase())}
-                      placeholder="8 karakter kode kartu (misal: UDWU-QCZR)"
+                      placeholder="8 karakter kode kartu (misal: XXXX-XXXX)"
                       maxLength={12}
                       className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-white/20 bg-black/20 text-white placeholder-slate-400 text-sm font-mono tracking-wider focus:outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-400/30 transition-all"
                       required
@@ -400,10 +392,11 @@ export default function Login({ onLoginSuccess, addToast }) {
 
                 <button
                   type="submit"
-                  className="w-full mt-2 py-3 px-4 rounded-xl font-heading font-bold text-sm text-white bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 active:scale-[0.98] shadow-lg shadow-emerald-900/40 border border-white/20 flex items-center justify-center gap-2 transition-all cursor-pointer"
+                  disabled={loading}
+                  className="w-full mt-2 py-3 px-4 rounded-xl font-heading font-bold text-sm text-white bg-gradient-to-r from-emerald-600 disabled:opacity-60 to-teal-600 hover:from-emerald-500 hover:to-teal-500 active:scale-[0.98] shadow-lg shadow-emerald-900/40 border border-white/20 flex items-center justify-center gap-2 transition-all cursor-pointer"
                 >
                   <HeartHandshake className="w-4 h-4" />
-                  <span>Masuk Portal Wali Murid</span>
+                  <span>{loading ? 'Memeriksa Data Siswa...' : 'Masuk Portal Wali Murid'}</span>
                 </button>
               </form>
             </>

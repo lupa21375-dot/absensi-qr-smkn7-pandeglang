@@ -1,26 +1,20 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import gsap from 'gsap';
 import {
-  Users,
-  Clock,
   UserCheck,
   AlertTriangle,
-  UserX,
   FileText,
   Calendar,
   KeyRound,
   Printer,
   ChevronRight,
-  TrendingUp,
-  ShieldCheck,
-  CheckCircle2,
   Flag,
   HeartHandshake,
   Award,
   AlertCircle,
   RefreshCw
 } from 'lucide-react';
-import { apiCall, getDeviceTime, getTodayScheduleRules } from '../utils/api';
+import { apiCall, getTodayScheduleRules } from '../utils/api';
 import StockTrendChart from './StockTrendChart';
 
 export default function Dashboard({ user, onNavigate, addToast }) {
@@ -28,9 +22,9 @@ export default function Dashboard({ user, onNavigate, addToast }) {
   const [data, setData] = useState({
     hari: '',
     tanggal: '',
-    kondisi: 'AKTIF',
+    kondisi: '',
     keterangan: '',
-    totalSiswa: 1083,
+    totalSiswa: 0,
     hadir: 0,
     terlambat: 0,
     izin: 0,
@@ -38,46 +32,23 @@ export default function Dashboard({ user, onNavigate, addToast }) {
     alfa: 0,
     riwayat: []
   });
+  const [loadError, setLoadError] = useState('');
+  const [chartRefreshKey, setChartRefreshKey] = useState(0);
 
   const bentoRef = useRef(null);
   const hadirCountRef = useRef(null);
   const circleRef = useRef(null);
 
-  const loadDashboard = async (isManual = false) => {
+  const loadDashboard = useCallback(async (isManual = false) => {
     try {
       setLoading(true);
-      const devTime = getDeviceTime();
-      // Reset state lokal sebelum fetch baru jika ditekan Segarkan Data
-      if (isManual) {
-        setData((prev) => ({
-          ...prev,
-          riwayat: []
-        }));
-      }
-
-      // Jam malam setelah 19:30 (Habis Isya): sistem otomatis bersih untuk persiapan esok hari
-      const isNightReset = devTime.menit >= 19 * 60 + 30;
-
       const res = await apiCall(
         'getDashboard',
-        { limitRiwayat: 30, tanggal: devTime.tgl, _cacheBuster: Date.now() },
+        { limitRiwayat: 30 }, // tarikh "hari ini" ditentukan server (WIB)
         user?.sesi
       );
-      
-      if (isNightReset) {
-        setData({
-          ...res,
-          keterangan: 'Sesi hari ini selesai. Sistem siap untuk aktivitas esok hari.',
-          hadir: 0,
-          terlambat: 0,
-          izin: 0,
-          pulang: 0,
-          alfa: 0,
-          riwayat: []
-        });
-      } else {
-        setData(res);
-      }
+      setData(res);
+      setLoadError('');
 
       if (isManual && addToast) {
         addToast('Data Dashboard berhasil disegarkan!', 'success');
@@ -92,46 +63,38 @@ export default function Dashboard({ user, onNavigate, addToast }) {
       }
     } catch (err) {
       console.warn('Dashboard fetch notice:', err);
-      const devTime = getDeviceTime();
-      setData((prev) => ({
-        ...prev,
-        hari: 'Hari Ini',
-        tanggal: devTime.tgl,
-        kondisi: 'AKTIF',
-        totalSiswa: 1083,
-        hadir: 0,
-        terlambat: 0,
-        izin: 0,
-        pulang: 0,
-        alfa: 0,
-        riwayat: []
-      }));
+      setLoadError(err.message || 'Gagal memuat data dashboard dari server.');
       if (isManual && addToast) {
-        addToast('Gagal terhubung ke spreadsheet, menampilkan data offline', 'warning');
+        addToast(err.message || 'Gagal terhubung ke server', 'error');
       }
     } finally {
       setLoading(false);
     }
+  }, [user, addToast]);
+
+  const refreshAllData = () => {
+    setChartRefreshKey((current) => current + 1);
+    loadDashboard(true);
   };
 
   useEffect(() => {
     loadDashboard();
-  }, []);
+  }, [loadDashboard]);
 
   const totalMasuk = (data.hadir || 0) + (data.terlambat || 0);
-  const totalSiswa = data.totalSiswa || 1083;
+  const totalSiswa = data.totalSiswa || 0;
   const percentage = totalSiswa ? Math.round((totalMasuk / totalSiswa) * 100) : 0;
 
   // Day detection for Upacara (Senin) & Jumtak (Jumat)
   const hariLower = String(data.hari || '').toLowerCase();
-  const dow = new Date().getDay();
-  const isSenin = hariLower.includes('senin') || dow === 1;
-  const isJumat = hariLower.includes('jumat') || dow === 5;
+  const isSenin = data.kegiatan?.jenis === 'UPACARA' || hariLower.includes('senin');
+  const isJumat = data.kegiatan?.jenis === 'JUMTAK' || hariLower.includes('jumat');
 
   // Dynamic schedule rules
   const todayRules = getTodayScheduleRules();
-  const batasTepatWaktuStr = (todayRules.batasTepatWaktu || '07:15').replace(':', '.');
-  const [cutH, cutM] = (todayRules.batasTepatWaktu || '07:15').split(':').map(Number);
+  const batasTepatWaktu = data.batasTepatWaktu || todayRules.batasTepatWaktu || '07:18';
+  const batasTepatWaktuStr = batasTepatWaktu.replace(':', '.');
+  const [cutH, cutM] = batasTepatWaktu.split(':').map(Number);
   const cutoffMinutes = cutH * 60 + cutM;
 
   // Title and context for ceremonial / morning activity
@@ -151,10 +114,14 @@ export default function Dashboard({ user, onNavigate, addToast }) {
 
   // Determine if today is an active school day with attendance
   const isHariAktif = data.kondisi === 'AKTIF';
-  const devTime = getDeviceTime();
-  const isAfterUpacaraCutoff = devTime.menit >= cutoffMinutes;
-  const [masukCutH, masukCutM] = (todayRules.masukTutup || '13:00').split(':').map(Number);
-  const isAfterMasukCutoff = devTime.menit >= masukCutH * 60 + masukCutM;
+  const serverMinutes = Number(data.menitServer);
+  const isAfterUpacaraCutoff = data.kegiatan
+    ? data.kegiatan.sudahFinal
+    : Number.isFinite(serverMinutes) && serverMinutes >= cutoffMinutes;
+  const masukTutup = data.masukTutup || todayRules.masukTutup || '13:00';
+  const [masukCutH, masukCutM] = masukTutup.split(':').map(Number);
+  const isAfterMasukCutoff =
+    Number.isFinite(serverMinutes) && serverMinutes >= masukCutH * 60 + masukCutM;
 
   // Participation logic:
   // If weekend / holiday / non-active day: everything is 0 (no false penalties on weekend!)
@@ -164,14 +131,14 @@ export default function Dashboard({ user, onNavigate, addToast }) {
   let persenTidakIkut = 0;
 
   if (isHariAktif) {
-    siswaIkut = data.hadir || 0;
-    persenIkut = totalSiswa ? Math.round((siswaIkut / totalSiswa) * 100) : 0;
+    siswaIkut = data.kegiatan?.ikut ?? data.hadir ?? 0;
+    persenIkut = data.kegiatan?.persenIkut ?? (totalSiswa ? Math.round((siswaIkut / totalSiswa) * 100) : 0);
 
     // Only mark students as "Tidak Mengikuti" after the punctuality cutoff
     // Before the cutoff, students are still arriving at the gate
     if (isAfterUpacaraCutoff) {
-      siswaTidakIkut = Math.max(0, totalSiswa - siswaIkut);
-      persenTidakIkut = 100 - persenIkut;
+      siswaTidakIkut = data.kegiatan?.tidakIkut ?? Math.max(0, totalSiswa - siswaIkut);
+      persenTidakIkut = data.kegiatan?.persenTidakIkut ?? (100 - persenIkut);
     }
   }
 
@@ -208,9 +175,15 @@ export default function Dashboard({ user, onNavigate, addToast }) {
           </p>
         </div>
 
+        {loadError && (
+          <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+            Data dashboard gagal diperbarui: {loadError}. Data terakhir yang berhasil dimuat tetap ditampilkan.
+          </div>
+        )}
+
         <div className="flex items-center gap-2 flex-wrap">
           <button
-            onClick={() => loadDashboard(true)}
+            onClick={refreshAllData}
             disabled={loading}
             className="btn-secondary py-2 px-3.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-sm hover:bg-white"
           >
@@ -359,6 +332,34 @@ export default function Dashboard({ user, onNavigate, addToast }) {
                   : `Siswa yang datang terlambat (scan lewat ${batasTepatWaktuStr}) otomatis tidak dihitung sebagai peserta upacara/jumtak.`}
               </span>
             </div>
+
+            {data.kegiatan && (
+              data.kegiatan.sudahFinal ? (
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                  <div className="text-xs font-bold text-slate-700 mb-2">
+                    Kelas dengan siswa tidak mengikuti terbanyak
+                  </div>
+                  {data.kegiatan.kelas?.some((kelas) => kelas.tidakIkut > 0) ? (
+                    <div className="space-y-1.5">
+                      {data.kegiatan.kelas.filter((kelas) => kelas.tidakIkut > 0).slice(0, 5).map((kelas) => (
+                        <div key={kelas.kelas} className="flex items-center justify-between gap-3 text-xs">
+                          <span className="font-semibold text-slate-700">{kelas.kelas}</span>
+                          <span className="font-bold text-amber-800">
+                            {kelas.tidakIkut} / {kelas.total} siswa ({kelas.persenTidakIkut}%)
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-emerald-700">Semua kelas memiliki siswa yang mengikuti kegiatan.</p>
+                  )}
+                </div>
+              ) : (
+                <div className="text-[11px] text-slate-500">
+                  Rincian siswa yang belum mengikuti akan dipastikan setelah batas waktu {batasTepatWaktuStr}.
+                </div>
+              )
+            )}
           </div>
         </div>
       </div>
@@ -458,7 +459,7 @@ export default function Dashboard({ user, onNavigate, addToast }) {
       </div>
 
       {/* Stock-Style Monthly Attendance Trend Chart */}
-      <StockTrendChart />
+      <StockTrendChart refreshKey={chartRefreshKey} />
 
       {/* Admin Quick Actions */}
       {user?.role === 'admin' && (

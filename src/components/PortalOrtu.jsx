@@ -1,193 +1,245 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import QRCode from 'qrcode';
 import {
   Bell,
   BellRing,
-  User,
-  ShieldCheck,
   CheckCircle2,
   Clock,
   AlertCircle,
   Download,
-  Smartphone,
   LogOut,
-  Calendar,
-  HeartHandshake,
-  Award,
-  Sparkles,
   RefreshCw
 } from 'lucide-react';
 import { getDeviceTime, LS, apiCall } from '../utils/api';
 
+function decodePushKey(key) {
+  const padded = `${key}${'='.repeat((4 - (key.length % 4)) % 4)}`;
+  const raw = window.atob(padded.replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(raw, (char) => char.charCodeAt(0));
+}
+
 export default function PortalOrtu({ user, onLogout, addToast }) {
   const siswa = user?.siswa;
-  const [notifEnabled, setNotifEnabled] = useState(
-    () => typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted'
-  );
+  const [pushStatus, setPushStatus] = useState('checking');
+  const [pushError, setPushError] = useState('');
+  const [pushBusy, setPushBusy] = useState(false);
   const [digitalQrUrl, setDigitalQrUrl] = useState('');
   const [notifications, setNotifications] = useState([]);
   const [activeTab, setActiveTab] = useState('status'); // 'status' | 'kartu' | 'riwayat'
   const [liveStatus, setLiveStatus] = useState(null);
-  const [loadingLive, setLoadingLive] = useState(false);
-  const lastStatusRef = useRef(null);
-  const isFetchingStatusRef = useRef(false);
-
-  // Play clean chime sound
-  const playNotificationSound = () => {
-    try {
-      const audio = new Audio('./sounds/notify.wav');
-      audio.play().catch(() => {});
-    } catch {}
-  };
-
-  async function triggerNativeNotification(title, body) {
-    if (typeof window === 'undefined' || !('Notification' in window) || Notification.permission !== 'granted') {
-      return false;
+  const [loadingLive, setLoadingLive] = useState(true);
+  const [statusError, setStatusError] = useState('');
+  const ensurePushSubscription = useCallback(async () => {
+    if (
+      typeof window === 'undefined' ||
+      !('Notification' in window) ||
+      !('serviceWorker' in navigator) ||
+      !('PushManager' in window)
+    ) {
+      throw new Error('Browser ini belum mendukung push notification. Coba Chrome Android atau pasang PWA di layar utama.');
+    }
+    if (Notification.permission !== 'granted') {
+      throw new Error('Izin notifikasi browser belum diberikan.');
     }
 
-    const options = {
-      body,
-      icon: './logo.png',
-      badge: './logo.png',
-      vibrate: [200, 100, 200],
-      tag: `notif_${Date.now()}`
-    };
+    const registration = await navigator.serviceWorker.getRegistration();
+    if (!registration) {
+      throw new Error('Service Worker belum tersedia. Buka portal melalui alamat HTTPS, lalu muat ulang halaman.');
+    }
+    const { publicKey } = await apiCall('getKunciNotifikasi');
+    let subscription = await registration.pushManager.getSubscription();
+    if (!subscription) {
+      subscription = await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: decodePushKey(publicKey)
+      });
+    }
+    await apiCall('simpanNotifikasiOrtu', { subscription: subscription.toJSON() });
+    return subscription;
+  }, []);
 
-    if ('serviceWorker' in navigator) {
+  useEffect(() => {
+    let active = true;
+    const cekPush = async () => {
+      if (
+        !('Notification' in window) ||
+        !('serviceWorker' in navigator) ||
+        !('PushManager' in window)
+      ) {
+        setPushStatus('unsupported');
+        return;
+      }
+      if (Notification.permission !== 'granted') {
+        setPushStatus('permission');
+        return;
+      }
+
       try {
-        const registration = await navigator.serviceWorker.getRegistration();
-        if (registration?.showNotification) {
-          await registration.showNotification(title, options);
-          return true;
+        await ensurePushSubscription();
+        if (active) {
+          setPushError('');
+          setPushStatus('enabled');
         }
       } catch (err) {
-        console.warn('Service worker notification failed:', err);
+        if (active) {
+          setPushError(err.message || 'Push notification belum dapat diaktifkan.');
+          setPushStatus('error');
+        }
       }
-    }
+    };
+    cekPush();
+    return () => {
+      active = false;
+    };
+  }, [ensurePushSubscription]);
 
-    try {
-      new Notification(title, options);
-      return true;
-    } catch (err) {
-      console.warn('Parent notification could not be displayed:', err);
-      return false;
-    }
-  }
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return undefined;
+    const onPushMessage = (event) => {
+      if (event.data?.type !== 'PUSH_NOTIFICATION' || !event.data.notification) return;
+      const item = {
+        ...event.data.notification,
+        studentKode: siswa?.kode,
+        nama: siswa?.nama,
+        kelas: siswa?.kelas,
+        timestamp: Date.now()
+      };
+      const saved = LS.get('sabsensi_notif_log');
+      const next = [item, ...(Array.isArray(saved) ? saved : [])].slice(0, 100);
+      LS.set('sabsensi_notif_log', next);
+      setNotifications(next.filter((entry) => entry.studentKode === siswa?.kode));
+    };
+    navigator.serviceWorker.addEventListener('message', onPushMessage);
+    return () => navigator.serviceWorker.removeEventListener('message', onPushMessage);
+  }, [siswa?.kode, siswa?.nama, siswa?.kelas]);
 
   // Generate child's digital QR card
   useEffect(() => {
+    let cancelled = false;
+    setDigitalQrUrl('');
     if (siswa?.kode) {
       QRCode.toDataURL(siswa.kode, {
         width: 320,
         margin: 1,
         color: { dark: '#172B4D', light: '#FFFFFF' }
-      }).then(setDigitalQrUrl).catch((e) => console.warn(e));
+      }).then((url) => {
+        if (!cancelled) setDigitalQrUrl(url);
+      }).catch((err) => console.warn('QR wali murid gagal dibuat:', err));
     }
+    return () => { cancelled = true; };
   }, [siswa?.kode]);
 
   // Load notification history
-  const loadLocalNotifications = () => {
+  const loadLocalNotifications = useCallback(() => {
     const savedNotifs = LS.get('sabsensi_notif_log');
     const allNotifs = Array.isArray(savedNotifs) ? savedNotifs : [];
     const childNotifs = allNotifs.filter((n) => n.studentKode === siswa?.kode);
     setNotifications(childNotifs);
-  };
+  }, [siswa?.kode]);
 
   useEffect(() => {
     loadLocalNotifications();
-  }, [siswa?.kode]);
+  }, [loadLocalNotifications]);
 
-  // Realtime Polling Status dari Backend Google Spreadsheet
-  const fetchLiveStatus = async (isManual = false) => {
-    if (!siswa?.kode || isFetchingStatusRef.current) return;
-    isFetchingStatusRef.current = true;
+  // Polling status kehadiran dari server (/api)
+  const fetchLiveStatus = useCallback(async (isManual = false) => {
+    if (!siswa?.kode) return;
     if (isManual) setLoadingLive(true);
+    setStatusError('');
     try {
-      const res = await apiCall('getStatusOrtu', { kode: siswa.kode, _t: Date.now() });
-      if (res && res.status === 'success') {
-        setLiveStatus(res);
-
-        // Jika status baru berubah (misal dari BELUM_SCAN jadi MASUK / PULANG), bunyikan notifikasi & pop-up
-        if (lastStatusRef.current && lastStatusRef.current !== res.statusPresensi && res.statusPresensi !== 'BELUM_SCAN') {
-          playNotificationSound();
-          const title = 'S-Absensi QR — SMKN 7 Pandeglang';
-          let body = '';
-          if (res.statusPresensi === 'MASUK') {
-            body = `🟢 Ananda ${siswa.nama} telah tiba di sekolah pukul ${res.jamMasuk}.`;
-          } else if (res.statusPresensi === 'PULANG') {
-            body = `🟢 Ananda ${siswa.nama} telah scan pulang sekolah pukul ${res.jamPulang} sesuai jam perangkat.`;
-          } else if (res.statusPresensi === 'IZIN') {
-            body = `🔵 Izin Ananda ${siswa.nama} telah tercatat: "${res.keteranganIzin}".`;
-          }
-
-          if (body) {
-            await triggerNativeNotification(title, body);
-            const savedLogs = LS.get('sabsensi_notif_log');
-            const currentLogs = Array.isArray(savedLogs) ? savedLogs : [];
-            LS.set('sabsensi_notif_log', [
-              {
-                studentKode: siswa.kode,
-                nama: siswa.nama,
-                kelas: siswa.kelas,
-                mode: res.statusPresensi,
-                title,
-                body,
-                timestamp: Date.now()
-              },
-              ...currentLogs.slice(0, 99)
-            ]);
-            loadLocalNotifications();
-          }
-        }
-        lastStatusRef.current = res.statusPresensi;
-      }
+      const res = await apiCall('getStatusOrtu');
+      setLiveStatus(res);
     } catch (err) {
       console.warn('Live status check:', err);
+      setStatusError(err.message || 'Status presensi belum dapat dimuat. Periksa koneksi lalu coba lagi.');
     } finally {
-      isFetchingStatusRef.current = false;
-      if (isManual) setLoadingLive(false);
+      setLoadingLive(false);
     }
-  };
+  }, [siswa?.kode]);
 
   useEffect(() => {
     fetchLiveStatus();
-    // Poll status setiap 20 detik saat halaman dibuka
     const timer = setInterval(() => {
-      fetchLiveStatus();
+      if (document.visibilityState === 'visible') fetchLiveStatus();
     }, 20000);
-    return () => clearInterval(timer);
-  }, [siswa?.kode]);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') fetchLiveStatus();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('online', onVisible);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('online', onVisible);
+    };
+  }, [fetchLiveStatus]);
 
   const requestNotificationPermission = async () => {
-    if (!('Notification' in window)) {
-      addToast('Browser ponsel Anda tidak mendukung Web Notification', 'error');
+    if (!('Notification' in window) || !('PushManager' in window) || !('serviceWorker' in navigator)) {
+      setPushStatus('unsupported');
+      addToast('Browser ini belum mendukung push notification. Coba Chrome Android atau pasang PWA.', 'error');
       return;
     }
 
+    setPushBusy(true);
     try {
-      const permission = await Notification.requestPermission();
-      if (permission === 'granted') {
-        setNotifEnabled(true);
-        addToast('Notifikasi berhasil diaktifkan di ponsel ini!', 'success');
-        showTestNotification();
-      } else {
-        setNotifEnabled(false);
-        addToast('Izin notifikasi ditolak. Aktifkan lewat pengaturan browser.', 'error');
+      let permission = Notification.permission;
+      if (permission !== 'granted') permission = await Notification.requestPermission();
+      if (permission !== 'granted') {
+        setPushStatus('permission');
+        addToast('Izin notifikasi belum diberikan. Periksa pengaturan browser di HP.', 'error');
+        return;
       }
-    } catch {
-      addToast('Gagal meminta izin notifikasi', 'error');
+      await ensurePushSubscription();
+      setPushError('');
+      setPushStatus('enabled');
+      addToast('Push notification berhasil diaktifkan di perangkat ini.', 'success');
+    } catch (err) {
+      setPushError(err.message || 'Push notification gagal diaktifkan.');
+      setPushStatus('error');
+      addToast(err.message || 'Push notification gagal diaktifkan.', 'error');
+    } finally {
+      setPushBusy(false);
     }
   };
 
-  const showTestNotification = () => {
-    playNotificationSound();
-    const title = 'S-Absensi QR — SMKN 7 Pandeglang';
-    const body = `🟢 Notifikasi aktif! Portal ini akan memeriksa status absensi ${siswa?.nama || 'Ananda'} saat tetap terbuka.`;
-    triggerNativeNotification(title, body).then((shown) => {
-      if (!shown) addToast('Notifikasi tidak dapat ditampilkan di browser ini.', 'error');
-    });
+  const showTestNotification = async () => {
+    try {
+      await apiCall('tesNotifikasiOrtu');
+      addToast('Tes push dikirim oleh server. Periksa notifikasi di HP.', 'success');
+    } catch (err) {
+      addToast(err.message || 'Tes push notification gagal.', 'error');
+    }
   };
 
+  const handlePortalLogout = async () => {
+    try {
+      const registration = await navigator.serviceWorker?.getRegistration();
+      const subscription = registration?.pushManager
+        ? await registration.pushManager.getSubscription()
+        : null;
+      if (subscription) {
+        await apiCall('hapusNotifikasiOrtu', { endpoint: subscription.endpoint });
+      }
+    } catch (err) {
+      console.warn('Push subscription cleanup failed during logout:', err);
+      addToast('Sesi ditutup, tetapi langganan notifikasi belum berhasil dihapus dari server.', 'error');
+    }
+    onLogout();
+  };
+
+  const notifEnabled = pushStatus === 'enabled';
+  const pushDescription = notifEnabled
+    ? 'Server dapat mengirim notifikasi meski portal ditutup, selama HP terhubung ke internet.'
+    : pushStatus === 'checking'
+      ? 'Sedang memeriksa dukungan notifikasi di perangkat ini...'
+      : pushStatus === 'unsupported'
+        ? 'Browser belum mendukung push. Gunakan Chrome Android atau pasang PWA di layar utama.'
+        : pushStatus === 'error'
+          ? pushError
+          : typeof Notification !== 'undefined' && Notification.permission === 'denied'
+            ? 'Izin notifikasi ditolak. Ubah izinnya lewat pengaturan browser HP.'
+            : 'Aktifkan izin notifikasi agar kabar absensi dapat masuk meski portal ditutup.';
   const latestNotif = notifications[0];
   const currentTime = getDeviceTime();
 
@@ -216,7 +268,7 @@ export default function PortalOrtu({ user, onLogout, addToast }) {
         </div>
 
         <button
-          onClick={onLogout}
+          onClick={handlePortalLogout}
           className="p-2.5 rounded-xl bg-slate-100 hover:bg-rose-50 hover:text-rose-600 text-slate-600 transition-colors cursor-pointer"
           title="Keluar Sesi"
         >
@@ -238,12 +290,10 @@ export default function PortalOrtu({ user, onLogout, addToast }) {
           </div>
           <div>
             <h4 className="font-heading font-extrabold text-sm">
-              {notifEnabled ? 'Notifikasi Layar HP Aktif' : 'Aktifkan Notifikasi Layar HP'}
+              {notifEnabled ? 'Push Notifikasi Aktif' : 'Aktifkan Push Notifikasi'}
             </h4>
             <p className="text-xs opacity-80">
-              {notifEnabled
-                ? 'Status diperiksa berkala saat portal terbuka. Notifikasi tidak masuk saat portal ditutup.'
-                : 'Izinkan browser menampilkan pemberitahuan saat portal memeriksa status absensi.'}
+              {pushDescription}
             </p>
           </div>
         </div>
@@ -252,9 +302,10 @@ export default function PortalOrtu({ user, onLogout, addToast }) {
           {!notifEnabled ? (
             <button
               onClick={requestNotificationPermission}
-              className="btn-primary w-full sm:w-auto py-2 px-3.5 rounded-xl text-xs font-bold cursor-pointer"
+              disabled={pushBusy || pushStatus === 'checking' || pushStatus === 'unsupported'}
+              className="btn-primary w-full sm:w-auto py-2 px-3.5 rounded-xl text-xs font-bold cursor-pointer disabled:opacity-50"
             >
-              Izinkan Notifikasi
+              {pushBusy ? 'Mengaktifkan...' : 'Aktifkan Notifikasi'}
             </button>
           ) : (
             <button
@@ -301,7 +352,7 @@ export default function PortalOrtu({ user, onLogout, addToast }) {
           <div className="card p-6 space-y-4">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wider text-slate-400 block">
-                Status Presensi Hari Ini ({currentTime.tgl})
+                Status Presensi Hari Ini ({liveStatus?.tanggal || currentTime.tgl})
               </span>
               <button
                 onClick={() => fetchLiveStatus(true)}
@@ -312,6 +363,13 @@ export default function PortalOrtu({ user, onLogout, addToast }) {
                 <span>Segarkan</span>
               </button>
             </div>
+
+            {statusError && (
+              <div role="alert" className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{statusError}</span>
+              </div>
+            )}
 
             {liveStatus?.statusPresensi && liveStatus.statusPresensi !== 'BELUM_SCAN' ? (
               <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-2">
@@ -344,6 +402,15 @@ export default function PortalOrtu({ user, onLogout, addToast }) {
                 <span className="text-[10px] text-emerald-600 font-mono block">
                   Waktu: {new Date(latestNotif.timestamp).toLocaleTimeString('id-ID')}
                 </span>
+              </div>
+            ) : loadingLive ? (
+              <div className="p-4 rounded-2xl bg-blue-50/60 border border-blue-100 text-center py-6">
+                <RefreshCw className="w-6 h-6 text-[#315E9E] mx-auto animate-spin" />
+                <p className="text-xs text-slate-500 mt-2">Memuat status presensi...</p>
+              </div>
+            ) : statusError ? (
+              <div className="p-4 rounded-2xl bg-rose-50 border border-rose-100 text-center py-6">
+                <p className="text-xs text-rose-700">Status belum tersedia. Tekan Segarkan untuk mencoba kembali.</p>
               </div>
             ) : (
               <div className="p-4 rounded-2xl bg-blue-50/60 border border-blue-100 space-y-2 text-center py-6">

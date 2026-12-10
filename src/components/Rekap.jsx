@@ -13,7 +13,6 @@ import {
   ChevronDown
 } from 'lucide-react';
 import { apiCall, getDeviceTime } from '../utils/api';
-import { ALL_STUDENTS } from '../data/students';
 
 export default function Rekap({ user, addToast }) {
   const [period, setPeriod] = useState('h'); // h = hari ini, m = minggu ini, b = bulan ini, c = custom
@@ -26,13 +25,13 @@ export default function Rekap({ user, addToast }) {
 
   const isAdmin = user?.role === 'admin';
 
-  // Distinct classes list
-  const classList = [...new Set(ALL_STUDENTS.map((s) => s.kelas))].sort((a, b) => {
-    const order = { X: 0, XI: 1, XII: 2 };
-    const orderA = order[a.split(' ')[0]] ?? 99;
-    const orderB = order[b.split(' ')[0]] ?? 99;
-    return orderA - orderB || a.localeCompare(b, 'id', { numeric: true });
-  });
+  // Senarai kelas dari database (sudah tersusun X, XI, XII oleh server)
+  const [classList, setClassList] = useState([]);
+  useEffect(() => {
+    apiCall('getKelas')
+      .then((res) => setClassList((res.data || []).filter((k) => k.jumlahAktif > 0).map((k) => k.kelas)))
+      .catch(() => {});
+  }, []);
 
   // Calculate default dates on period change
   const applyPeriod = (val) => {

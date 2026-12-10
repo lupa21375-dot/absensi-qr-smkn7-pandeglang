@@ -2,11 +2,15 @@ import React from 'react';
 import { Database as DbIcon, ExternalLink, ShieldCheck, AlertCircle, Table } from 'lucide-react';
 
 export default function Database({ user, addToast }) {
-  const defaultSheetUrl = 'https://docs.google.com/spreadsheets/d/1b0yhAPVYVKcgVi667AAyqmhZt-PksWLWImXoHahBCQc/edit?usp=sharing';
-  const targetUrl = user?.dbUrl || defaultSheetUrl;
+  // Pautan dashboard database diatur di server (env DATABASE_DASHBOARD_URL), hanya untuk admin.
+  const targetUrl = user?.dbUrl || '';
 
   const handleOpenDatabase = () => {
-    window.open(targetUrl, '_blank');
+    if (!targetUrl) {
+      addToast('Link dashboard database belum diatur di server (DATABASE_DASHBOARD_URL).', 'error');
+      return;
+    }
+    window.open(targetUrl, '_blank', 'noopener');
   };
 
   return (
@@ -18,7 +22,7 @@ export default function Database({ user, addToast }) {
           </div>
           <div>
             <h2 className="font-heading font-extrabold text-xl text-[#172B4D]">
-              Database Google Spreadsheet
+              Database Supabase (PostgreSQL)
             </h2>
             <p className="text-xs text-slate-500 font-medium">
               Akses langsung ke pusat data absensi siswa SMKN 7 Pandeglang
@@ -27,21 +31,21 @@ export default function Database({ user, addToast }) {
         </div>
 
         <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-          Semua transaksi absensi (Masuk, Pulang, Izin), data siswa, akun guru, dan hari libur tersimpan secara otomatis dan aman di dalam Google Sheets.
+          Semua transaksi absensi (Masuk, Pulang, Izin), data siswa, akun guru, dan hari libur tersimpan secara otomatis di database PostgreSQL (Supabase). Data hanya dapat diakses melalui server aplikasi, tidak langsung dari browser.
         </p>
 
         {/* 5 Tab Structure Guide */}
         <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2.5">
           <div className="flex items-center gap-2 text-xs font-bold text-[#172B4D]">
             <Table className="w-4 h-4 text-blue-600" />
-            <span>Struktur 5 Tab Resmi Database:</span>
+            <span>Tabel Utama Database:</span>
           </div>
           <ul className="text-xs text-slate-600 space-y-1.5 pl-5 list-disc">
-            <li><strong>DATA_SISWA</strong>: Berisi 1.083 data siswa, kelas, jurusan, dan kode QR unik.</li>
-            <li><strong>ABSENSI</strong>: Log kehadiran harian siswa (Masuk & Pulang).</li>
-            <li><strong>IZIN</strong>: Log catatan perizinan siswa dan guru pencatatnya.</li>
-            <li><strong>AKUN</strong>: Kredensial username, hashed password, dan role akun.</li>
-            <li><strong>HARI_LIBUR</strong>: Kalender tanggal libur sekolah resmi.</li>
+            <li><strong>siswa</strong> &amp; <strong>kelas</strong>: Data siswa, kelas, jurusan, dan kode QR unik.</li>
+            <li><strong>presensi_log</strong>: Log kehadiran harian siswa (Masuk, Pulang, dan Izin beserta petugas pencatat).</li>
+            <li><strong>akun</strong>: Username, password terenkripsi (bcrypt), dan role akun.</li>
+            <li><strong>hari_libur</strong>: Kalender tanggal libur sekolah resmi.</li>
+            <li><strong>jadual</strong>: Jam buka/tutup gerbang absensi (diatur di menu Pengaturan).</li>
           </ul>
         </div>
 
@@ -49,7 +53,7 @@ export default function Database({ user, addToast }) {
           <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
           <div>
             <strong className="block font-bold">Catatan Penting Operator:</strong>
-            Jangan mengurutkan (*Sort Range*) atau menghapus baris di tab <code>ABSENSI</code> dan <code>IZIN</code> secara manual karena scanner membaca riwayat terkini. Jika ingin menyortir, gunakan fitur <strong>Filter View</strong> bawaan Google Sheets.
+            Kelola data melalui aplikasi ini. Jangan mengubah atau menghapus baris langsung di dashboard database kecuali untuk pemulihan data, karena aturan absensi (satu scan per hari, batas perangkat wali murid) dijaga oleh server.
           </div>
         </div>
 
@@ -57,7 +61,7 @@ export default function Database({ user, addToast }) {
           onClick={handleOpenDatabase}
           className="btn-primary w-full py-3 px-6 rounded-xl font-heading font-bold text-sm flex items-center justify-center gap-2 cursor-pointer shadow-lg"
         >
-          <span>Buka Google Spreadsheet Sekarang</span>
+          <span>Buka Dashboard Database</span>
           <ExternalLink className="w-4 h-4" />
         </button>
       </div>

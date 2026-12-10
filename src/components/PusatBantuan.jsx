@@ -19,7 +19,7 @@ export default function PusatBantuan({ user }) {
     },
     {
       title: '4. Perhitungan ALFA (Dihitung Dinamis)',
-      desc: 'Status ALFA tidak disimpan manual ke spreadsheet. Sistem otomatis menghitung ALFA saat rekapitulasi dibuka, yaitu bagi setiap siswa aktif yang tidak memiliki catatan HADIR maupun IZIN pada hari aktif sekolah tersebut.'
+      desc: 'Status ALFA tidak disimpan manual ke database. Sistem otomatis menghitung ALFA saat rekapitulasi dibuka, yaitu bagi setiap siswa aktif yang tidak memiliki catatan HADIR maupun IZIN pada hari aktif sekolah tersebut.'
     },
     {
       title: '5. Kamera Tidak Terbuka atau Izin Ditolak',
@@ -34,7 +34,7 @@ export default function PusatBantuan({ user }) {
   if (user?.role === 'admin') {
     GUIDES.push({
       title: '7. Menu Khusus Administrator',
-      desc: 'Admin memiliki wewenang untuk: menambah dan menonaktifkan akun guru/petugas, mereset password, mengelola kalender libur sekolah, mengunduh rekapitulasi lengkap dalam format Excel dan PDF, mencetak kartu pelajar ber-QR code, serta membuka database Google Spreadsheet secara langsung.'
+      desc: 'Admin memiliki wewenang untuk: menambah dan menonaktifkan akun guru/petugas, mereset password, mengelola kalender libur sekolah, mengunduh rekapitulasi lengkap dalam format Excel dan PDF, mencetak kartu pelajar ber-QR code, serta membuka dashboard database secara langsung.'
     });
   }
 
