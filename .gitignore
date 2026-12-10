@@ -31,3 +31,4 @@ dist-ssr
 
 # Fail CSV export Sheets (data peribadi siswa) - jangan commit
 data-import/
+.env*

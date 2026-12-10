@@ -1,8 +1,5 @@
-import { createRequire } from 'node:module';
 import { RalatApi } from './respons.js';
-
-const require = createRequire(import.meta.url);
-const webpush = require('web-push');
+import webpush from 'web-push';
 
 function vapidConfig() {
   const publicKey = process.env.VAPID_PUBLIC_KEY;
