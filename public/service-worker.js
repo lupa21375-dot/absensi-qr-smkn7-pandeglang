@@ -1,5 +1,5 @@
 // S-Absensi QR — SMKN 7 Pandeglang Service Worker
-const CACHE_NAME = 'sabsensi-cache-v3';
+const CACHE_NAME = 'sabsensi-cache-v5';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
@@ -51,6 +51,40 @@ self.addEventListener('fetch', (event) => {
   );
 });
 
+// Push events are delivered by the browser even when the portal page is closed.
+self.addEventListener('push', (event) => {
+  let payload = {};
+  try {
+    payload = event.data ? event.data.json() : {};
+  } catch {
+    payload = { body: event.data?.text() || 'Ada pembaruan absensi siswa.' };
+  }
+
+  const notification = {
+    title: payload.title || 'Absensi siswa — SMKN 7 Pandeglang',
+    body: payload.body || 'Ada pembaruan absensi siswa.',
+    tag: payload.tag || 'sabsensi-push',
+    url: new URL(payload.url || './', self.registration.scope).href
+  };
+  const icon = new URL('./logo.png', self.registration.scope).href;
+  const badge = new URL('./logo.png', self.registration.scope).href;
+
+  event.waitUntil((async () => {
+    await self.registration.showNotification(notification.title, {
+      body: notification.body,
+      icon,
+      badge,
+      tag: notification.tag,
+      data: { url: notification.url },
+      renotify: true
+    });
+    const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const client of clients) {
+      client.postMessage({ type: 'PUSH_NOTIFICATION', notification });
+    }
+  })());
+});
+
 // Message listener from web app for native notification popups
 self.addEventListener('message', (event) => {
   if (event.data && event.data.type === 'SHOW_NOTIFICATION') {
@@ -69,16 +103,17 @@ self.addEventListener('message', (event) => {
 
 // Notification Click Event: Focus or Open App
 self.addEventListener('notificationclick', (event) => {
+  const targetUrl = event.notification.data?.url || self.registration.scope;
   event.notification.close();
   event.waitUntil(
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
       for (const client of clientList) {
-        if (client.url && 'focus' in client) {
+        if (client.url.startsWith(self.registration.scope) && 'focus' in client) {
           return client.focus();
         }
       }
       if (clients.openWindow) {
-        return clients.openWindow('./');
+        return clients.openWindow(targetUrl);
       }
     })
   );

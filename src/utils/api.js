@@ -1,23 +1,29 @@
 // API client for Absensi QR - SMKN 7 Pandeglang
+// Backend: Node API di /api (Vercel Functions) + Supabase Postgres.
 export const CONFIG = {
-  URL_API: 'https://script.google.com/macros/s/AKfycbxfVwPADDdN32ghE7Ci15vUVhgeqe8l2kuZ7DhQcKn2H5ifLmT3CKPQvrNm1qGVwDCn/exec',
-  TOKEN: 'SMK7-SECRET-KEY-2026'
+  URL_API: import.meta.env.VITE_API_URL || '/api'
 };
 
+// Event yang dihantar apabila server menolak sesi (tamat / akaun dinonaktifkan).
+// App.jsx mendengarnya dan log keluar pengguna.
+export const EVENT_SESI_TAMAT = 'sabsensi:sesi-tamat';
+
+// Jadual lalai = peraturan Code.gs (sama untuk semua hari sekolah).
+// Jadual sebenar disimpan di server; nilai ini hanya dipakai sebelum jadual dimuat.
 export const DEFAULT_SCHEDULE = {
   seninKamis: {
     masukBuka: '06:00',
-    batasTepatWaktu: '07:15',
+    batasTepatWaktu: '07:18',
     masukTutup: '13:00',
     pulangBuka: '15:30',
     pulangTutup: '18:00'
   },
   jumat: {
     masukBuka: '06:00',
-    batasTepatWaktu: '07:00',
-    masukTutup: '12:00',
-    pulangBuka: '11:30',
-    pulangTutup: '15:00'
+    batasTepatWaktu: '07:18',
+    masukTutup: '13:00',
+    pulangBuka: '15:30',
+    pulangTutup: '18:00'
   }
 };
 
@@ -26,8 +32,28 @@ export function getActiveSchedule() {
   return saved || DEFAULT_SCHEDULE;
 }
 
-export function saveActiveSchedule(newSched) {
-  LS.set('sabsensi_schedule', newSched);
+// Susun nama kelas mengikut tingkat (X, XI, XII) kemudian jurusan/rombel.
+export function susunKelas(senarai) {
+  const order = { X: 0, XI: 1, XII: 2 };
+  return [...new Set(senarai.filter(Boolean))].sort((a, b) => {
+    const oa = order[a.split(' ')[0]] ?? 99;
+    const ob = order[b.split(' ')[0]] ?? 99;
+    return oa - ob || a.localeCompare(b, 'id', { numeric: true });
+  });
+}
+
+// Simpan jadual ke server (admin sahaja), kemudian ke cache peranti ini.
+export async function saveActiveSchedule(newSched) {
+  const res = await apiCall('simpanJadual', { jadual: newSched });
+  LS.set('sabsensi_schedule', res.jadual);
+  return res.jadual;
+}
+
+// Muat jadual dari server ke cache peranti ini, supaya status gerbang di semua peranti sama.
+export async function syncJadual() {
+  const res = await apiCall('getJadual');
+  if (res.jadual?.seninKamis && res.jadual?.jumat) LS.set('sabsensi_schedule', res.jadual);
+  return getActiveSchedule();
 }
 
 export function getTodayScheduleRules() {
@@ -97,24 +123,26 @@ export function isGateOpen(mode) {
   return false;
 }
 
+// Panggil API. Sesi diambil daripada parameter, atau daripada sesi yang tersimpan selepas login.
+// Masa dan tarikh scan ditentukan oleh server, jadi jam peranti tidak lagi dihantar.
 export async function apiCall(action, params = {}, session = null) {
-  const time = getDeviceTime();
-  const payload = {
-    token: CONFIG.TOKEN,
-    action,
-    sesi: session,
-    jam: time.jam,
-    tanggal: time.tgl,
-    ...params
-  };
+  const sesi = session || LS.get('absen_session');
+  const headers = { 'Content-Type': 'application/json' };
+  if (sesi) headers.Authorization = `Bearer ${sesi}`;
 
   try {
+    if (
+      typeof window !== 'undefined'
+      && window.location.hostname.endsWith('.github.io')
+      && import.meta.env.VITE_API_URL === undefined
+    ) {
+      throw new Error('Aplikasi ini belum terhubung ke API Vercel. Atur VITE_API_URL di environment build.');
+    }
+
     const res = await fetch(CONFIG.URL_API, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'text/plain;charset=utf-8'
-      },
-      body: JSON.stringify(payload)
+      headers,
+      body: JSON.stringify({ action, ...params })
     });
 
     let data;
@@ -124,6 +152,9 @@ export async function apiCall(action, params = {}, session = null) {
       throw new Error('Server mengirim respons tidak valid. Coba muat ulang aplikasi.');
     }
     if (data.status !== 'success') {
+      if (data.kode === 'SESI' && typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent(EVENT_SESI_TAMAT, { detail: data.pesan }));
+      }
       const err = new Error(data.pesan || 'Terjadi kesalahan sistem');
       err.code = data.kode;
       err.data = data;
@@ -133,70 +164,10 @@ export async function apiCall(action, params = {}, session = null) {
   } catch (err) {
     if (err.message === 'Failed to fetch') {
       // In case user or server is offline, provide helpful message
-      const offlineErr = new Error('Tidak dapat terhubung ke server Google Apps Script. Periksa koneksi internet.');
+      const offlineErr = new Error('Tidak dapat terhubung ke server. Periksa koneksi internet.');
       offlineErr.code = 'OFFLINE';
       throw offlineErr;
     }
     throw err;
-  }
-}
-
-// Parent Real-Time Notification Dispatcher
-export function triggerParentNotification(student, mode, timeStr, details = {}) {
-  if (!student || !student.kode) return;
-
-  const nama = student.nama || 'Ananda';
-  const kelas = student.kelas || '';
-  const time = timeStr || getDeviceTime().jamDisplay;
-
-  let title = 'S-Absensi QR — SMKN 7 Pandeglang';
-  let body = '';
-
-  if (mode === 'Masuk') {
-    if (details.terlambat && Number(details.terlambat) > 0) {
-      body = `🟡 Ananda ${nama} (${kelas}) tiba di sekolah pukul ${time} (Terlambat ${details.terlambat} menit).`;
-    } else {
-      body = `🟢 Ananda ${nama} (${kelas}) telah tiba di sekolah tepat waktu pada pukul ${time}. Selamat belajar!`;
-    }
-  } else if (mode === 'Pulang') {
-    body = `🟢 Ananda ${nama} (${kelas}) telah menyelesaikan KBM dan scan pulang pukul ${time}. Hati-hati di jalan!`;
-  } else if (mode === 'Izin') {
-    body = `🔵 Keterangan izin Ananda ${nama} (${kelas}) telah dicatat di piket: "${details.keterangan || 'Izin'}".`;
-  }
-
-  // Save to persistent notification log
-  const currentLogs = LS.get('sabsensi_notif_log') || [];
-  const newEntry = {
-    studentKode: student.kode,
-    nama,
-    kelas,
-    mode,
-    title,
-    body,
-    timestamp: Date.now()
-  };
-  LS.set('sabsensi_notif_log', [newEntry, ...currentLogs.slice(0, 99)]);
-
-  // Trigger Native Browser Web Notification (Pops up from top of mobile screen)
-  if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
-    const options = {
-      body,
-      icon: './logo.png',
-      badge: './logo.png',
-      vibrate: [200, 100, 200],
-      tag: `absen_${student.kode}_${Date.now()}`
-    };
-
-    try {
-      new Notification(title, options);
-    } catch {
-      if (navigator.serviceWorker && navigator.serviceWorker.controller) {
-        navigator.serviceWorker.controller.postMessage({
-          type: 'SHOW_NOTIFICATION',
-          title,
-          ...options
-        });
-      }
-    }
   }
 }

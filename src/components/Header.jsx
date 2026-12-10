@@ -1,17 +1,39 @@
 import React, { useState, useEffect } from 'react';
 import { Clock, Shield, Moon, Sun, Download } from 'lucide-react';
-import { getDeviceTime, isGateOpen } from '../utils/api';
+import { apiCall, getDeviceTime } from '../utils/api';
 import { NAV_ITEMS } from './Sidebar';
 
 export default function Header({ currentTab, user, onToggleTheme, theme }) {
   const [currentTime, setCurrentTime] = useState(getDeviceTime());
   const [installPrompt, setInstallPrompt] = useState(null);
+  const [gateStatus, setGateStatus] = useState(null);
 
   useEffect(() => {
     const timer = setInterval(() => {
       setCurrentTime(getDeviceTime());
     }, 1000);
     return () => clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const refreshGateStatus = () => {
+      apiCall('cekHariAktif')
+        .then((status) => {
+          if (active) setGateStatus(status.jendela);
+        })
+        .catch((err) => {
+          console.warn('Gate status unavailable:', err);
+          if (active) setGateStatus(null);
+        });
+    };
+
+    refreshGateStatus();
+    const timer = setInterval(refreshGateStatus, 30000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
   }, []);
 
   useEffect(() => {
@@ -35,8 +57,9 @@ export default function Header({ currentTab, user, onToggleTheme, theme }) {
   const activeNav = NAV_ITEMS.find((n) => n.id === currentTab);
   const pageTitle = activeNav ? activeNav.label : 'Absensi QR';
 
-  const masukOpen = isGateOpen('Masuk');
-  const pulangOpen = isGateOpen('Pulang');
+  const masukOpen = Boolean(gateStatus?.masuk?.terbuka);
+  const pulangOpen = Boolean(gateStatus?.pulang?.terbuka);
+  const gateAvailable = Boolean(gateStatus);
 
   return (
     <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 sm:px-8 pt-5 pb-3 shrink-0 no-print">
@@ -65,11 +88,17 @@ export default function Header({ currentTab, user, onToggleTheme, theme }) {
         <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full glass border border-white/60 text-xs font-semibold text-slate-700 shadow-sm">
           <span
             className={`w-2 h-2 rounded-full ${
-              masukOpen || pulangOpen ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'
+              !gateAvailable ? 'bg-amber-500' : masukOpen || pulangOpen ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'
             }`}
           />
           <span className="text-[11px] font-bold">
-            {masukOpen ? 'Gate Masuk Aktif' : pulangOpen ? 'Gate Pulang Aktif' : 'Gate Terkunci'}
+            {!gateAvailable
+              ? 'Status Gate Tidak Tersedia'
+              : masukOpen
+                ? 'Gate Masuk Aktif'
+                : pulangOpen
+                  ? 'Gate Pulang Aktif'
+                  : 'Gate Terkunci'}
           </span>
         </div>
 

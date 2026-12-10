@@ -1,6 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { ArrowUpRight, ArrowDownRight, Activity, RefreshCw } from 'lucide-react';
-import { apiCall, getDeviceTime } from '../utils/api';
+import { apiCall } from '../utils/api';
 
 // Template 12 bulan tahun ajaran (Juli - Juni), semua mulai 0
 const MONTH_TEMPLATE = [
@@ -18,18 +18,25 @@ const MONTH_TEMPLATE = [
   { bulan: 'Juni',      short: 'Jun', note: 'Pekan Remedial & Rapor' }
 ];
 
-export default function StockTrendChart() {
+export default function StockTrendChart({ refreshKey = 0 }) {
   const [activeFilter, setActiveFilter] = useState('full');
   const [hoveredIndex, setHoveredIndex] = useState(null);
-  const [FULL_DATA, setFullData] = useState([]);
+  const [FULL_DATA, setFullData] = useState(() =>
+    MONTH_TEMPLATE.map((month) => ({ ...month, persen: 0, hadir: 0, telat: 0, izin: 0 }))
+  );
   const [loadingChart, setLoadingChart] = useState(true);
   const [hasRealData, setHasRealData] = useState(false);
+  const [chartError, setChartError] = useState('');
+  const [tahunAjaran, setTahunAjaran] = useState('');
+  const [retryKey, setRetryKey] = useState(0);
+  const requestIdRef = React.useRef(0);
 
-  const fetchBulanan = async () => {
+  const fetchBulanan = useCallback(async () => {
+    const requestId = ++requestIdRef.current;
     setLoadingChart(true);
     try {
-      const devTime = getDeviceTime();
-      const res = await apiCall('getRekapBulanan', { tahunAjaran: '2026/2027' }, null);
+      const res = await apiCall('getRekapBulanan');
+      if (requestId !== requestIdRef.current) return;
       if (res && res.data && Array.isArray(res.data) && res.data.length > 0) {
         // Merge template dengan data real dari API
         const merged = MONTH_TEMPLATE.map((tmpl) => {
@@ -45,23 +52,26 @@ export default function StockTrendChart() {
         const hasAny = merged.some(m => m.persen > 0);
         setFullData(merged);
         setHasRealData(hasAny);
+        setTahunAjaran(res.tahunAjaran || '');
+        setChartError('');
       } else {
-        // Tidak ada data sama sekali: semua 0
-        setFullData(MONTH_TEMPLATE.map(t => ({ ...t, persen: 0, hadir: 0, telat: 0, izin: 0 })));
+        setFullData(MONTH_TEMPLATE.map((month) => ({ ...month, persen: 0, hadir: 0, telat: 0, izin: 0 })));
         setHasRealData(false);
+        setTahunAjaran(res?.tahunAjaran || '');
+        setChartError('');
       }
-    } catch {
-      // Fallback: semua 0, tidak ada data
-      setFullData(MONTH_TEMPLATE.map(t => ({ ...t, persen: 0, hadir: 0, telat: 0, izin: 0 })));
-      setHasRealData(false);
+    } catch (err) {
+      if (requestId === requestIdRef.current) {
+        setChartError(err.message || 'Grafik belum dapat diperbarui dari server.');
+      }
     } finally {
-      setLoadingChart(false);
+      if (requestId === requestIdRef.current) setLoadingChart(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     fetchBulanan();
-  }, []);
+  }, [fetchBulanan, refreshKey, retryKey]);
 
   const currentData = activeFilter === 'ganjil'
     ? FULL_DATA.slice(0, 6)
@@ -141,7 +151,8 @@ export default function StockTrendChart() {
               )}
             </div>
             <p className="text-xs text-slate-500 font-medium">
-              Fluktuasi kedisiplinan dan rata-rata absensi per bulan (Tahun Ajaran 2026/2027)
+              Fluktuasi kedisiplinan dan rata-rata absensi per bulan
+              {tahunAjaran ? ` (Tahun Ajaran ${tahunAjaran})` : ''}
             </p>
           </div>
         </div>
@@ -174,6 +185,21 @@ export default function StockTrendChart() {
           </button>
         </div>
       </div>
+
+      {chartError && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+          <span>Grafik gagal diperbarui: {chartError}</span>
+          <button
+            type="button"
+            onClick={() => setRetryKey((current) => current + 1)}
+            disabled={loadingChart}
+            className="inline-flex items-center gap-1 font-bold underline disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3 w-3 ${loadingChart ? 'animate-spin' : ''}`} />
+            Coba lagi
+          </button>
+        </div>
+      )}
 
       {/* Highlights Bar */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">

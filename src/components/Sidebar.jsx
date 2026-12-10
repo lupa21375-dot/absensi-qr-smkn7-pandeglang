@@ -25,7 +25,7 @@ export const NAV_ITEMS = [
   { id: 'akun', label: 'Kelola Akun', icon: KeyRound, adminOnly: true },
   { id: 'libur', label: 'Hari Libur', icon: CalendarOff, adminOnly: true },
   { id: 'qr', label: 'Cetak Kartu QR', icon: Printer, adminOnly: true },
-  { id: 'db', label: 'Database Sheets', icon: Database, adminOnly: true },
+  { id: 'db', label: 'Database', icon: Database, adminOnly: true },
   { id: 'bantuan', label: 'Pusat Bantuan', icon: HelpCircle },
   { id: 'set', label: 'Pengaturan', icon: Settings }
 ];

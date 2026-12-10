@@ -1,14 +1,21 @@
-import React, { useState, useEffect } from 'react';
-import { Search, UserPlus, Filter, Check, X, ShieldAlert, GraduationCap, ArrowRight, AlertCircle, RefreshCw } from 'lucide-react';
-import { apiCall } from '../utils/api';
-import { ALL_STUDENTS } from '../data/students';
+import React, { useState, useEffect, useCallback } from 'react';
+import { Search, UserPlus, X, GraduationCap, AlertCircle, RefreshCw } from 'lucide-react';
+import { apiCall, susunKelas } from '../utils/api';
 
 export default function Siswa({ user, addToast }) {
   const [students, setStudents] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [selectedClass, setSelectedClass] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
+  const [page, setPage] = useState(0);
+  const [showInactive, setShowInactive] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
+  const [editStudent, setEditStudent] = useState(null);
+  const [editNama, setEditNama] = useState('');
+  const [editTingkat, setEditTingkat] = useState('X');
+  const [editJurusan, setEditJurusan] = useState('');
+  const [editKelas, setEditKelas] = useState('');
   const [showPromotionModal, setShowPromotionModal] = useState(false);
   const [promoting, setPromoting] = useState(false);
   const [confirmText, setConfirmText] = useState('');
@@ -22,33 +29,29 @@ export default function Siswa({ user, addToast }) {
   const isAdmin = user?.role === 'admin';
 
   // Get distinct classes list sorted properly (X, XI, XII)
-  const classList = [...new Set(ALL_STUDENTS.map((s) => s.kelas))].sort((a, b) => {
-    const order = { X: 0, XI: 1, XII: 2 };
-    const orderA = order[a.split(' ')[0]] ?? 99;
-    const orderB = order[b.split(' ')[0]] ?? 99;
-    return orderA - orderB || a.localeCompare(b, 'id', { numeric: true });
-  });
+  const classList = susunKelas(students.map((s) => s.kelas));
 
-  const loadStudents = async () => {
+  const loadStudents = useCallback(async (includeInactive = showInactive) => {
     setLoading(true);
     try {
-      const res = await apiCall('kelolaSiswa', { aksi: 'list', semua: isAdmin ? 1 : 0 }, user?.sesi);
-      if (res.data && res.data.length > 0) {
-        setStudents(res.data);
-      } else {
-        setStudents(ALL_STUDENTS);
-      }
+      const res = await apiCall(
+        'kelolaSiswa',
+        { aksi: 'list', semua: isAdmin && includeInactive ? 1 : 0 },
+        user?.sesi
+      );
+      setStudents(res.data || []);
+      setLoadError('');
     } catch (err) {
-      // Fallback to local students list
-      setStudents(ALL_STUDENTS);
+      setLoadError(err.message || 'Gagal memuat data siswa dari server.');
+      addToast(err.message || 'Gagal memuat data siswa dari server', 'error');
     } finally {
       setLoading(false);
     }
-  };
+  }, [showInactive, isAdmin, user, addToast]);
 
   useEffect(() => {
     loadStudents();
-  }, []);
+  }, [loadStudents]);
 
   const toggleStudentStatus = async (kode, currentStatus) => {
     if (!isAdmin) return;
@@ -57,7 +60,9 @@ export default function Siswa({ user, addToast }) {
       const res = await apiCall('kelolaSiswa', { aksi: action, kode }, user?.sesi);
       addToast(res.pesan || 'Status siswa berhasil diubah', 'success');
       setStudents((prev) =>
-        prev.map((s) => (s.kode === kode ? { ...s, aktif: !currentStatus } : s))
+        currentStatus && !showInactive
+          ? prev.filter((s) => s.kode !== kode)
+          : prev.map((s) => (s.kode === kode ? { ...s, aktif: !currentStatus } : s))
       );
     } catch (err) {
       addToast(err.message || 'Gagal mengubah status', 'error');
@@ -113,6 +118,37 @@ export default function Siswa({ user, addToast }) {
     }
   };
 
+  const openEditStudent = (student) => {
+    setEditStudent(student);
+    setEditNama(student.nama || '');
+    setEditTingkat(student.tingkat || 'X');
+    setEditJurusan(student.jurusan || '');
+    setEditKelas(student.kelas || '');
+  };
+
+  const handleEditStudent = async (e) => {
+    e.preventDefault();
+    if (!editStudent || !editNama.trim() || !editJurusan.trim() || !editKelas.trim()) {
+      addToast('Nama, jurusan, dan kelas wajib diisi', 'error');
+      return;
+    }
+    try {
+      const res = await apiCall('kelolaSiswa', {
+        aksi: 'edit',
+        kode: editStudent.kode,
+        nama: editNama.trim(),
+        tingkat: editTingkat,
+        jurusan: editJurusan.trim().toUpperCase(),
+        kelas: editKelas.trim()
+      }, user?.sesi);
+      addToast(res.pesan || 'Data siswa diperbarui', 'success');
+      setEditStudent(null);
+      await loadStudents();
+    } catch (err) {
+      addToast(err.message || 'Gagal memperbarui data siswa', 'error');
+    }
+  };
+
   const countX = students.filter((s) => s.tingkat === 'X' && s.aktif !== false).length;
   const countXI = students.filter((s) => s.tingkat === 'XI' && s.aktif !== false).length;
   const countXII = students.filter((s) => s.tingkat === 'XII' && s.aktif !== false).length;
@@ -124,9 +160,24 @@ export default function Siswa({ user, addToast }) {
     const matchesQuery = !q || s.nama.toLowerCase().includes(q) || s.kode.toLowerCase().includes(q);
     return matchesClass && matchesQuery;
   });
+  const pageSize = 150;
+  const pageCount = Math.max(1, Math.ceil(filteredStudents.length / pageSize));
+  const currentPage = Math.min(page, pageCount - 1);
+  const firstStudent = filteredStudents.length ? currentPage * pageSize + 1 : 0;
+  const lastStudent = Math.min((currentPage + 1) * pageSize, filteredStudents.length);
+  const visibleStudents = filteredStudents.slice(currentPage * pageSize, (currentPage + 1) * pageSize);
 
   return (
     <div className="space-y-4">
+      {loadError && (
+        <div role="alert" className="flex items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+          <span>Data siswa gagal dimuat: {loadError}</span>
+          <button type="button" onClick={() => loadStudents()} className="shrink-0 font-bold underline">
+            Coba lagi
+          </button>
+        </div>
+      )}
+
       {/* Filter and Search Bar */}
       <div className="card p-4 sm:p-5 flex flex-col md:flex-row items-center justify-between gap-3">
         <div className="flex flex-col sm:flex-row items-center gap-2.5 w-full md:w-auto flex-1">
@@ -134,10 +185,13 @@ export default function Siswa({ user, addToast }) {
           <div className="w-full sm:w-56 shrink-0">
             <select
               value={selectedClass}
-              onChange={(e) => setSelectedClass(e.target.value)}
+              onChange={(e) => {
+                setSelectedClass(e.target.value);
+                setPage(0);
+              }}
               className="input-field text-xs font-semibold cursor-pointer"
             >
-              <option value="">Semua Kelas (33 Kelas)</option>
+              <option value="">Semua Kelas ({classList.length} Kelas)</option>
               {classList.map((k) => (
                 <option key={k} value={k}>
                   {k}
@@ -152,7 +206,10 @@ export default function Siswa({ user, addToast }) {
             <input
               type="text"
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setPage(0);
+              }}
               placeholder="Cari nama siswa atau 8 digit kode QR..."
               className="input-field pl-10 text-xs"
             />
@@ -182,15 +239,34 @@ export default function Siswa({ user, addToast }) {
       {/* Student List Count */}
       <div className="flex items-center justify-between px-2 text-xs text-slate-500 font-medium">
         <span>
-          Menampilkan <strong className="text-[#172B4D]">{filteredStudents.length}</strong> siswa
+          Menampilkan <strong className="text-[#172B4D]">{firstStudent}–{lastStudent}</strong> dari{' '}
+          <strong className="text-[#172B4D]">{filteredStudents.length}</strong> siswa
           {selectedClass ? ` di kelas ${selectedClass}` : ''}
         </span>
+        {isAdmin && (
+          <button
+            type="button"
+            onClick={() => {
+              setPage(0);
+              setShowInactive((current) => !current);
+            }}
+            className="font-bold text-[#315E9E] hover:text-[#172B4D]"
+          >
+            {showInactive ? 'Sembunyikan alumni/nonaktif' : 'Tampilkan alumni/nonaktif'}
+          </button>
+        )}
       </div>
 
       {/* Student Cards Grid */}
       <div className="card p-3 sm:p-5">
-        <div className="divide-y divide-slate-100/80">
-          {filteredStudents.slice(0, 150).map((s) => (
+        {loading && students.length === 0 ? (
+          <div className="flex items-center justify-center gap-2 py-10 text-sm text-slate-500">
+            <RefreshCw className="h-4 w-4 animate-spin" />
+            Memuat daftar siswa dari server...
+          </div>
+        ) : visibleStudents.length > 0 ? (
+          <div className="divide-y divide-slate-100/80">
+          {visibleStudents.map((s) => (
             <div
               key={s.kode}
               className="py-3 px-2 flex items-center justify-between gap-3 hover:bg-white/40 rounded-xl transition-colors"
@@ -220,24 +296,124 @@ export default function Siswa({ user, addToast }) {
                 )}
 
                 {isAdmin && (
-                  <button
-                    onClick={() => toggleStudentStatus(s.kode, s.aktif !== false)}
-                    className="btn-secondary py-1 px-2.5 rounded-lg text-xs font-bold cursor-pointer"
-                  >
-                    {s.aktif !== false ? 'Nonaktifkan' : 'Aktifkan'}
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => openEditStudent(s)}
+                      className="btn-secondary py-1 px-2.5 rounded-lg text-xs font-bold cursor-pointer"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      onClick={() => toggleStudentStatus(s.kode, s.aktif !== false)}
+                      className="btn-secondary py-1 px-2.5 rounded-lg text-xs font-bold cursor-pointer"
+                    >
+                      {s.aktif !== false ? 'Nonaktifkan' : 'Aktifkan'}
+                    </button>
+                  </div>
                 )}
               </div>
             </div>
           ))}
-        </div>
+          </div>
+        ) : (
+          <div className="py-10 text-center text-sm text-slate-500">
+            {loadError ? 'Daftar siswa belum dapat ditampilkan.' : 'Tidak ada siswa yang cocok dengan filter ini.'}
+          </div>
+        )}
 
-        {filteredStudents.length > 150 && (
-          <div className="text-center py-4 text-xs text-slate-400 font-medium border-t border-slate-100 mt-2">
-            Menampilkan 150 siswa teratas untuk kecepatan tampilan. Gunakan pencarian atau filter kelas untuk mempersempit.
+        {filteredStudents.length > pageSize && (
+          <div className="flex items-center justify-center gap-4 py-4 text-xs font-medium border-t border-slate-100 mt-2">
+            <button
+              type="button"
+              onClick={() => setPage((current) => Math.max(0, current - 1))}
+              disabled={currentPage === 0}
+              className="btn-secondary rounded-lg px-3 py-1.5 disabled:opacity-40"
+            >
+              Sebelumnya
+            </button>
+            <span className="text-slate-500">Halaman {currentPage + 1} dari {pageCount}</span>
+            <button
+              type="button"
+              onClick={() => setPage((current) => Math.min(pageCount - 1, current + 1))}
+              disabled={currentPage >= pageCount - 1}
+              className="btn-secondary rounded-lg px-3 py-1.5 disabled:opacity-40"
+            >
+              Berikutnya
+            </button>
           </div>
         )}
       </div>
+
+      {/* Edit Student Modal */}
+      {editStudent && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="card p-6 w-full max-w-md bg-white space-y-4">
+            <h3 className="font-heading font-extrabold text-base text-[#172B4D]">Edit Data Siswa</h3>
+            <form onSubmit={handleEditStudent} className="space-y-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Nama Lengkap</label>
+                <input
+                  type="text"
+                  value={editNama}
+                  onChange={(e) => setEditNama(e.target.value)}
+                  className="input-field text-xs"
+                  required
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Tingkat</label>
+                  <select
+                    value={editTingkat}
+                    onChange={(e) => setEditTingkat(e.target.value)}
+                    className="input-field text-xs font-semibold"
+                  >
+                    <option value="X">Kelas X</option>
+                    <option value="XI">Kelas XI</option>
+                    <option value="XII">Kelas XII</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Jurusan</label>
+                  <input
+                    type="text"
+                    value={editJurusan}
+                    onChange={(e) => setEditJurusan(e.target.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 6))}
+                    maxLength={6}
+                    pattern="[A-Z]{2,6}"
+                    className="input-field text-xs font-semibold uppercase"
+                    required
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Kelas Lengkap</label>
+                <input
+                  type="text"
+                  value={editKelas}
+                  onChange={(e) => setEditKelas(e.target.value)}
+                  placeholder="X TKJ 1"
+                  className="input-field text-xs"
+                  required
+                />
+              </div>
+              <p className="text-[11px] text-slate-500">Kode QR <span className="font-mono font-bold">{editStudent.kode}</span> tidak dapat diubah.</p>
+              <div className="flex gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditStudent(null)}
+                  className="btn-secondary flex-1 py-2.5 rounded-xl text-xs font-bold"
+                >
+                  Batal
+                </button>
+                <button type="submit" className="btn-primary flex-1 py-2.5 rounded-xl text-xs font-bold">
+                  Simpan Perubahan
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Add Student Modal */}
       {showAddModal && (
@@ -272,19 +448,22 @@ export default function Siswa({ user, addToast }) {
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 mb-1">Jurusan</label>
-                  <select
+                  <input
+                    type="text"
                     value={newJurusan}
-                    onChange={(e) => setNewJurusan(e.target.value)}
-                    className="input-field text-xs font-semibold"
-                  >
-                    {['AKL', 'DKV', 'TKJ', 'TKR', 'TITL', 'TP', 'ATPH'].map((j) => (
-                      <option key={j} value={j}>
-                        {j}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(e) => setNewJurusan(e.target.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 6))}
+                    placeholder="AKL"
+                    maxLength={6}
+                    pattern="[A-Z]{2,6}"
+                    className="input-field text-xs font-semibold uppercase"
+                    required
+                  />
                 </div>
               </div>
+
+              <p className="text-[11px] text-slate-500">
+                Kelas baru otomatis dibuat saat siswa pertama ditambahkan. Untuk satu angkatan sekaligus, data siswa dapat diimpor dari CSV melalui tool admin.
+              </p>
 
               <div>
                 <label className="block text-xs font-semibold text-slate-600 mb-1">
@@ -370,7 +549,7 @@ export default function Siswa({ user, addToast }) {
             <div className="p-3 rounded-xl bg-amber-50 border border-amber-200/80 flex items-start gap-2.5 text-xs text-amber-900">
               <AlertCircle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
               <div className="leading-relaxed">
-                <strong>Peringatan Admin:</strong> Tindakan ini akan memperbarui 1.083 data kelas di Google Spreadsheet sekaligus. Pastikan kenaikan kelas telah resmi disetujui rapat dewan guru.
+                <strong>Peringatan Admin:</strong> Tindakan ini akan memperbarui seluruh data kelas siswa aktif di database sekaligus. Pastikan kenaikan kelas telah resmi disetujui rapat dewan guru.
               </div>
             </div>
 
@@ -408,7 +587,7 @@ export default function Siswa({ user, addToast }) {
                 {promoting ? (
                   <>
                     <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                    <span>Memproses di Spreadsheet...</span>
+                    <span>Memproses di Database...</span>
                   </>
                 ) : (
                   <>

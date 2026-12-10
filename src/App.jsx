@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import gsap from 'gsap';
 import SplashScreen from './components/SplashScreen';
 import Login from './components/Login';
@@ -18,7 +18,7 @@ import PusatBantuan from './components/PusatBantuan';
 import Pengaturan from './components/Pengaturan';
 import PortalOrtu from './components/PortalOrtu';
 import ToastContainer from './components/Toast';
-import { LS } from './utils/api';
+import { LS, EVENT_SESI_TAMAT, syncJadual } from './utils/api';
 
 export default function App() {
   const [showSplash, setShowSplash] = useState(true);
@@ -52,17 +52,17 @@ export default function App() {
     }
   }, [currentTab]);
 
-  const addToast = (message, type = 'info') => {
+  const removeToast = useCallback((id) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const addToast = useCallback((message, type = 'info') => {
     const id = ++toastIdRef.current;
     setToasts((prev) => [...prev, { id, message, type }]);
     setTimeout(() => {
       removeToast(id);
     }, 3800);
-  };
-
-  const removeToast = (id) => {
-    setToasts((prev) => prev.filter((t) => t.id !== id));
-  };
+  }, [removeToast]);
 
   const handleLoginSuccess = (userData, sessionId) => {
     setUser({ ...userData, sesi: sessionId });
@@ -72,13 +72,35 @@ export default function App() {
     setCurrentTab('dash');
   };
 
-  const handleLogout = () => {
+  const handleLogout = useCallback((pesan = 'Anda telah keluar dari aplikasi', jenis = 'info') => {
     setUser(null);
     setSession(null);
     LS.remove('absen_user');
     LS.remove('absen_session');
-    addToast('Anda telah keluar dari aplikasi', 'info');
-  };
+    addToast(pesan, jenis);
+  }, [addToast]);
+
+  // Server menolak sesi (tamat tempoh / akaun dinonaktifkan) → log keluar.
+  useEffect(() => {
+    const onSesiTamat = (e) => {
+      if (!LS.get('absen_session')) return;
+      handleLogout(e.detail || 'Sesi berakhir, silakan login kembali', 'error');
+    };
+    window.addEventListener(EVENT_SESI_TAMAT, onSesiTamat);
+    return () => window.removeEventListener(EVENT_SESI_TAMAT, onSesiTamat);
+  }, [handleLogout]);
+
+  // Jadual gerbang diambil dari server supaya semua peranti petugas memakai jadual yang sama.
+  useEffect(() => {
+    if (!session || !user || user.role === 'ortu') return undefined;
+    let active = true;
+    syncJadual().catch((err) => {
+      if (active) addToast(err.message || 'Gagal memuat jadwal sekolah dari server', 'error');
+    });
+    return () => {
+      active = false;
+    };
+  }, [session, user, addToast]);
 
   const toggleTheme = () => {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
@@ -104,7 +126,7 @@ export default function App() {
     return (
       <div className="min-h-screen w-full overflow-y-auto px-4 pt-5 pb-16 bg-surface">
         <ToastContainer toasts={toasts} removeToast={removeToast} />
-        <PortalOrtu user={user} onLogout={handleLogout} addToast={addToast} />
+        <PortalOrtu user={user} onLogout={() => handleLogout()} addToast={addToast} />
       </div>
     );
   }
@@ -136,7 +158,7 @@ export default function App() {
         return (
           <Pengaturan
             user={user}
-            onLogout={handleLogout}
+            onLogout={() => handleLogout()}
             onToggleTheme={toggleTheme}
             theme={theme}
             addToast={addToast}
@@ -157,7 +179,7 @@ export default function App() {
         currentTab={currentTab}
         onSelectTab={setCurrentTab}
         user={user}
-        onLogout={handleLogout}
+        onLogout={() => handleLogout()}
       />
 
       {/* Main View Area */}
@@ -173,7 +195,7 @@ export default function App() {
         {/* Dynamic Content View Container */}
         <main
           ref={viewContainerRef}
-          className="flex-1 overflow-y-auto px-4 sm:px-8 pt-2 pb-24 lg:pb-8"
+          className="flex-1 overflow-x-hidden overflow-y-auto px-4 sm:px-8 pt-2 pb-24 lg:pb-8"
         >
           {renderTabContent()}
         </main>
@@ -184,7 +206,7 @@ export default function App() {
         currentTab={currentTab}
         onSelectTab={setCurrentTab}
         user={user}
-        onLogout={handleLogout}
+        onLogout={() => handleLogout()}
       />
     </div>
   );

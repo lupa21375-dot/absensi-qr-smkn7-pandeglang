@@ -11,14 +11,13 @@ import {
   XCircle,
   QrCode
 } from 'lucide-react';
-import { apiCall, getTodayScheduleRules, isGateOpen, triggerParentNotification } from '../utils/api';
-import { ALL_STUDENTS } from '../data/students';
+import { apiCall, getTodayScheduleRules } from '../utils/api';
 import { playSuccessBeep, playErrorBuzz, triggerHaptic } from '../utils/audio';
 
 const MODES = [
   { id: 'Masuk', label: 'Scan Masuk', hours: '06.00 – 13.00' },
   { id: 'Pulang', label: 'Scan Pulang', hours: '15.30 – 18.00' },
-  { id: 'Izin', label: 'Scan Izin', hours: '06.00 – 18.00' }
+  { id: 'Izin', label: 'Scan Izin', hours: 'Selama hari sekolah aktif' }
 ];
 
 let scannerInstanceCounter = 0;
@@ -35,10 +34,18 @@ export default function Scanner({ user, addToast }) {
   const [activeCameraIdx, setActiveCameraIdx] = useState(0);
   const [facingMode, setFacingMode] = useState('environment'); // 'environment' | 'user'
   const [isSwitching, setIsSwitching] = useState(false);
+  const activeModeRef = useRef(mode);
+  const keteranganRef = useRef(keterangan);
 
   // Stable unique element id
-  const containerIdRef = useRef(`qr-reader-core-${++scannerInstanceCounter}`);
+  const [containerId] = useState(() => `qr-reader-core-${++scannerInstanceCounter}`);
   const html5QrCodeRef = useRef(null);
+  const scanHandlerRef = useRef(null);
+  const startCameraRef = useRef(null);
+  const stopScannerRef = useRef(null);
+  const pendingCameraStartRef = useRef(null);
+  const cameraGenerationRef = useRef(0);
+  const stopOperationRef = useRef(Promise.resolve());
   const isBusyRef = useRef(false);
   const laserRef = useRef(null);
   const modalRef = useRef(null);
@@ -47,8 +54,13 @@ export default function Scanner({ user, addToast }) {
   const modeHours = {
     Masuk: `${todayRules.masukBuka || '06:00'} – ${todayRules.masukTutup || '13:00'}`,
     Pulang: `${todayRules.pulangBuka || '15:30'} – ${todayRules.pulangTutup || '18:00'}`,
-    Izin: '06:00 – 18:00'
+    Izin: 'Selama hari sekolah aktif'
   };
+
+  useEffect(() => {
+    activeModeRef.current = mode;
+    keteranganRef.current = keterangan;
+  }, [mode, keterangan]);
 
   // Laser animation loop
   useEffect(() => {
@@ -74,34 +86,51 @@ export default function Scanner({ user, addToast }) {
   }, [scanResult]);
 
   // Safely stop and clear previous scanner instance
-  const stopCurrentScanner = useCallback(async () => {
-    if (html5QrCodeRef.current) {
-      try {
-        if (html5QrCodeRef.current.isScanning) {
-          await html5QrCodeRef.current.stop();
+  const stopCurrentScanner = useCallback(() => {
+    const stopOperation = async () => {
+      const pendingStart = pendingCameraStartRef.current;
+      if (pendingStart) {
+        try {
+          await pendingStart;
+        } catch (e) {
+          console.warn('Camera startup stopped:', e);
         }
-        html5QrCodeRef.current.clear();
-      } catch (e) {
-        console.warn('Stopping scanner:', e);
       }
-      html5QrCodeRef.current = null;
-    }
-    if (isMountedRef.current) {
-      setIsScanning(false);
-    }
+
+      const scanner = html5QrCodeRef.current;
+      if (scanner) {
+        try {
+          if (scanner.isScanning) {
+            await scanner.stop();
+          }
+          scanner.clear();
+        } catch (e) {
+          console.warn('Stopping scanner:', e);
+        }
+        if (html5QrCodeRef.current === scanner) html5QrCodeRef.current = null;
+      }
+    };
+    const operation = stopOperationRef.current.then(stopOperation, stopOperation);
+    stopOperationRef.current = operation;
+    return operation;
   }, []);
 
   // Initialize and start camera
   const startCamera = useCallback(async () => {
     if (!isMountedRef.current) return;
+    const generation = ++cameraGenerationRef.current;
     setCameraError(null);
     setIsSwitching(true);
 
     await stopCurrentScanner();
     await new Promise((r) => setTimeout(r, 100));
-    if (!isMountedRef.current) return;
+    if (!isMountedRef.current || generation !== cameraGenerationRef.current) return;
 
     try {
+      if (!document.getElementById(containerId)) {
+        throw new Error('Elemen kamera belum siap. Coba nyalakan ulang kamera.');
+      }
+
       // Discover available cameras
       let devices = cameraDevices;
       if (!devices || devices.length === 0) {
@@ -116,7 +145,7 @@ export default function Scanner({ user, addToast }) {
         }
       }
 
-      const html5Qr = new Html5Qrcode(containerIdRef.current);
+      const html5Qr = new Html5Qrcode(containerId);
       html5QrCodeRef.current = html5Qr;
 
       const qrConfig = {
@@ -134,37 +163,109 @@ export default function Scanner({ user, addToast }) {
         cameraConfig = { facingMode: facingMode };
       }
 
-      await html5Qr.start(cameraConfig, qrConfig, onQrScanned, () => {});
-
-      if (isMountedRef.current) {
-        setIsScanning(true);
-        setIsSwitching(false);
+      const startPromise = html5Qr.start(cameraConfig, qrConfig, (decodedText) => {
+        scanHandlerRef.current?.(decodedText);
+      }, () => {});
+      pendingCameraStartRef.current = startPromise;
+      try {
+        await startPromise;
+      } finally {
+        if (pendingCameraStartRef.current === startPromise) {
+          pendingCameraStartRef.current = null;
+        }
       }
+
+      if (!isMountedRef.current || generation !== cameraGenerationRef.current) {
+        await stopCurrentScanner();
+        return;
+      }
+
+      setIsScanning(true);
+      setIsSwitching(false);
     } catch (err) {
       console.warn('Camera start error:', err);
-      if (isMountedRef.current) {
+      if (generation === cameraGenerationRef.current && isMountedRef.current) {
+        const scanner = html5QrCodeRef.current;
+        if (scanner) {
+          try {
+            if (scanner.isScanning) await scanner.stop();
+            scanner.clear();
+          } catch (cleanupError) {
+            console.warn('Camera cleanup failed:', cleanupError);
+          }
+          if (html5QrCodeRef.current === scanner) html5QrCodeRef.current = null;
+        }
         setIsScanning(false);
         setIsSwitching(false);
         setCameraError(
-          'Akses kamera belum diizinkan atau tidak ditemukan. Klik ikon gembok di address bar browser untuk mengizinkan kamera.'
+          err.message || 'Akses kamera belum diizinkan atau tidak ditemukan. Klik ikon gembok di address bar browser untuk mengizinkan kamera.'
         );
       }
     }
-  }, [activeCameraIdx, facingMode, cameraDevices, stopCurrentScanner]);
+  }, [activeCameraIdx, facingMode, cameraDevices, stopCurrentScanner, containerId]);
 
-  // Start on mount and restart when activeCameraIdx or facingMode changes
-  useEffect(() => {
-    isMountedRef.current = true;
-    startCamera();
+  const resumeScanning = useCallback(() => {
+    setScanResult(null);
+    isBusyRef.current = false;
+    if (activeModeRef.current === 'Izin') setKeterangan('');
 
-    return () => {
-      isMountedRef.current = false;
-      stopCurrentScanner();
-    };
-  }, [activeCameraIdx, facingMode]);
+    try {
+      if (html5QrCodeRef.current) {
+        html5QrCodeRef.current.resume();
+      }
+    } catch {}
+  }, []);
 
-  // Handle successful QR detection
-  const onQrScanned = async (decodedText) => {
+  // Submit scan to backend
+  const processAttendance = useCallback(async (code) => {
+    const scanMode = activeModeRef.current;
+    const scanKeterangan = keteranganRef.current;
+
+    if (scanMode === 'Izin' && !scanKeterangan.trim()) {
+      addToast('Keterangan izin wajib diisi terlebih dahulu', 'error');
+      playErrorBuzz();
+      triggerHaptic(false);
+      resumeScanning();
+      return;
+    }
+
+    try {
+      const res = await apiCall(
+        `scan${scanMode}`,
+        {
+          kode: code,
+          keterangan: scanMode === 'Izin' ? scanKeterangan.trim() : ''
+        },
+        user?.sesi
+      );
+
+      if (res.notifikasiPush?.gagal > 0) {
+        addToast('Absensi tersimpan, tetapi push notification wali gagal dikirim.', 'error');
+      } else if (res.notifikasiPush?.aktif === false) {
+        addToast('Absensi tersimpan, tetapi push notification belum dikonfigurasi di server.', 'error');
+      }
+      playSuccessBeep();
+      triggerHaptic(true);
+
+      setScanResult({
+        success: true,
+        data: res,
+        mode: scanMode
+      });
+    } catch (err) {
+      playErrorBuzz();
+      triggerHaptic(false);
+      setScanResult({
+        success: false,
+        message: err.message || 'Scan ditolak oleh sistem',
+        siswa: err.data?.siswa || null,
+        mode: scanMode
+      });
+    }
+  }, [addToast, user, resumeScanning]);
+
+  // Handle successful QR detection.
+  const onQrScanned = useCallback(async (decodedText) => {
     if (isBusyRef.current) return;
     isBusyRef.current = true;
 
@@ -176,74 +277,32 @@ export default function Scanner({ user, addToast }) {
 
     const cleanCode = String(decodedText || '').trim().toUpperCase();
     await processAttendance(cleanCode);
-  };
+  }, [processAttendance]);
 
-  // Submit scan to backend
-  const processAttendance = async (code) => {
-    if (!isGateOpen(mode)) {
-      addToast(`Waktu scan ${mode.toLowerCase()} sedang tidak aktif`, 'error');
-      playErrorBuzz();
-      triggerHaptic(false);
-      resumeScanning();
-      return;
-    }
+  useEffect(() => {
+    scanHandlerRef.current = onQrScanned;
+  }, [onQrScanned]);
 
-    if (mode === 'Izin' && !keterangan.trim()) {
-      addToast('Keterangan izin wajib diisi terlebih dahulu', 'error');
-      playErrorBuzz();
-      triggerHaptic(false);
-      resumeScanning();
-      return;
-    }
+  useEffect(() => {
+    startCameraRef.current = startCamera;
+    stopScannerRef.current = stopCurrentScanner;
+  }, [startCamera, stopCurrentScanner]);
 
-    try {
-      const res = await apiCall(
-        `scan${mode}`,
-        {
-          kode: code,
-          keterangan: mode === 'Izin' ? keterangan.trim() : ''
-        },
-        user?.sesi
-      );
+  // Start on mount and restart when activeCameraIdx or facingMode changes.
+  useEffect(() => {
+    isMountedRef.current = true;
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) startCameraRef.current?.();
+    });
 
-      playSuccessBeep();
-      triggerHaptic(true);
-
-      // Trigger instant parent notification
-      const studentObj = res.siswa || ALL_STUDENTS.find((s) => s.kode === code) || { kode: code, nama: res.nama, kelas: res.kelas };
-      triggerParentNotification(studentObj, mode, res.jam, {
-        terlambat: res.terlambat || 0,
-        keterangan: keterangan.trim()
-      });
-
-      setScanResult({
-        success: true,
-        data: res,
-        mode
-      });
-    } catch (err) {
-      playErrorBuzz();
-      triggerHaptic(false);
-      setScanResult({
-        success: false,
-        message: err.message || 'Scan ditolak oleh sistem',
-        siswa: err.data?.siswa || null,
-        mode
-      });
-    }
-  };
-
-  const resumeScanning = () => {
-    setScanResult(null);
-    isBusyRef.current = false;
-    if (mode === 'Izin') setKeterangan('');
-
-    try {
-      if (html5QrCodeRef.current) {
-        html5QrCodeRef.current.resume();
-      }
-    } catch {}
-  };
+    return () => {
+      cancelled = true;
+      isMountedRef.current = false;
+      cameraGenerationRef.current += 1;
+      stopScannerRef.current?.();
+    };
+  }, [activeCameraIdx, facingMode]);
 
   // Auto-dismiss scan result
   useEffect(() => {
@@ -251,7 +310,7 @@ export default function Scanner({ user, addToast }) {
       const timer = setTimeout(resumeScanning, scanResult.success ? 2800 : 4200);
       return () => clearTimeout(timer);
     }
-  }, [scanResult]);
+  }, [scanResult, resumeScanning]);
 
   // Toggle camera switch (front / back)
   const handleToggleCamera = () => {
@@ -330,7 +389,7 @@ export default function Scanner({ user, addToast }) {
       {/* Viewfinder Outer Box */}
       <div className="relative w-full aspect-square max-w-[380px] mx-auto rounded-[32px] overflow-hidden bg-slate-950 shadow-2xl border-4 border-white/80">
         {/* Core video container */}
-        <div id={containerIdRef.current} className="absolute inset-0 w-full h-full" />
+        <div id={containerId} className="absolute inset-0 w-full h-full" />
 
         {/* Loading state during camera switch */}
         {isSwitching && (
@@ -410,7 +469,7 @@ export default function Scanner({ user, addToast }) {
               <h3 className="font-heading font-extrabold text-base text-[#172B4D]">Input Kode Manual</h3>
             </div>
             <p className="text-xs text-slate-500 leading-relaxed">
-              Masukkan 8 karakter kode QR siswa jika kartu buram atau kamera tidak terbaca (format: UDWU-QCZR).
+              Masukkan 8 karakter kode QR siswa jika kartu buram atau kamera tidak terbaca (format: XXXX-XXXX).
             </p>
             <form onSubmit={handleManualSubmit} className="space-y-3">
               <input

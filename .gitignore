@@ -22,3 +22,12 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Rahsia & Vercel
+.env
+.env.*
+!.env.example
+.vercel
+
+# Fail CSV export Sheets (data peribadi siswa) - jangan commit
+data-import/
