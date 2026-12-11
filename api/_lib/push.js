@@ -1,5 +1,6 @@
 import { RalatApi } from './respons.js';
-import webpush from 'web-push';
+import * as webpushModule from 'web-push';
+const webpush = webpushModule.default || webpushModule;
 
 function vapidConfig() {
   const publicKey = process.env.VAPID_PUBLIC_KEY;
