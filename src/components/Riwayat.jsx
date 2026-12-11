@@ -1,20 +1,20 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { History, Search, RefreshCw, Clock } from 'lucide-react';
-import { apiCall } from '../utils/api';
+import { apiCall, getDeviceTime } from '../utils/api';
 
 export default function Riwayat({ user, addToast }) {
   const [loading, setLoading] = useState(true);
   const [riwayat, setRiwayat] = useState([]);
   const [search, setSearch] = useState('');
 
-  const loadRiwayat = async (isManual = false) => {
+  const loadRiwayat = useCallback(async (isManual = false) => {
     setLoading(true);
     if (isManual) {
       setRiwayat([]); // Kosongkan tampilan lama langsung
     }
     try {
       // Selalu bypass cache browser dengan parameter acak unik
-      const res = await apiCall('getDashboard', { limitRiwayat: 200, _cb: Date.now() + Math.random() }, user?.sesi);
+      const res = await apiCall('getDashboard', { tanggal: getDeviceTime().iso, limitRiwayat: 200, _cb: Date.now() + Math.random() }, user?.sesi);
       setRiwayat(res.riwayat || []);
       if (isManual) {
         addToast('Data riwayat berhasil disegarkan langsung dari server', 'success');
@@ -24,11 +24,11 @@ export default function Riwayat({ user, addToast }) {
     } finally {
       setLoading(false);
     }
-  };
+  }, [user, addToast]);
 
   useEffect(() => {
     loadRiwayat(false);
-  }, []);
+  }, [loadRiwayat]);
 
   const getStatusBadge = (status) => {
     const normalized = String(status || '');

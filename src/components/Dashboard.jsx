@@ -17,31 +17,38 @@ import {
 import { apiCall, getDeviceTime, getTodayScheduleRules } from '../utils/api';
 import StockTrendChart from './StockTrendChart';
 
+const INITIAL_DASHBOARD_DATA = {
+  hari: '',
+  tanggal: '',
+  kondisi: '',
+  keterangan: '',
+  totalSiswa: 0,
+  hadir: 0,
+  terlambat: 0,
+  izin: 0,
+  pulang: 0,
+  alfa: 0,
+  riwayat: []
+};
+
 export default function Dashboard({ user, onNavigate, addToast }) {
   const [loading, setLoading] = useState(true);
-  const [data, setData] = useState({
-    hari: '',
-    tanggal: '',
-    kondisi: '',
-    keterangan: '',
-    totalSiswa: 0,
-    hadir: 0,
-    terlambat: 0,
-    izin: 0,
-    pulang: 0,
-    alfa: 0,
-    riwayat: []
-  });
+  const [data, setData] = useState(INITIAL_DASHBOARD_DATA);
   const [loadError, setLoadError] = useState('');
-  const [chartRefreshKey, setChartRefreshKey] = useState(0);
 
   const bentoRef = useRef(null);
   const hadirCountRef = useRef(null);
   const circleRef = useRef(null);
+  const requestIdRef = useRef(0);
 
   const loadDashboard = useCallback(async (isManual = false) => {
+    const requestId = ++requestIdRef.current;
+    setLoading(true);
+    setLoadError('');
+    if (isManual) {
+      setData({ ...INITIAL_DASHBOARD_DATA, riwayat: [] });
+    }
     try {
-      setLoading(true);
       const res = await apiCall(
         'getDashboard',
         {
@@ -51,6 +58,7 @@ export default function Dashboard({ user, onNavigate, addToast }) {
         },
         user?.sesi
       );
+      if (requestId !== requestIdRef.current) return;
       setData(res);
       setLoadError('');
 
@@ -66,23 +74,37 @@ export default function Dashboard({ user, onNavigate, addToast }) {
         );
       }
     } catch (err) {
+      if (requestId !== requestIdRef.current) return;
       console.warn('Dashboard fetch notice:', err);
       setLoadError(err.message || 'Gagal memuat data dashboard dari server.');
       if (isManual && addToast) {
         addToast(err.message || 'Gagal terhubung ke server', 'error');
       }
     } finally {
-      setLoading(false);
+      if (requestId === requestIdRef.current) setLoading(false);
     }
   }, [user, addToast]);
 
   const refreshAllData = () => {
-    setChartRefreshKey((current) => current + 1);
     loadDashboard(true);
   };
 
   useEffect(() => {
     loadDashboard();
+  }, [loadDashboard]);
+
+  useEffect(() => {
+    const interval = window.setInterval(() => loadDashboard(false), 30000);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') loadDashboard(false);
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('online', onVisibility);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('online', onVisibility);
+    };
   }, [loadDashboard]);
 
   const totalMasuk = (data.hadir || 0) + (data.terlambat || 0);
@@ -118,7 +140,9 @@ export default function Dashboard({ user, onNavigate, addToast }) {
 
   // Determine if today is an active school day with attendance
   const isHariAktif = data.kondisi === 'AKTIF';
-  const serverMinutes = Number(data.menitServer);
+  const serverMinutes = Number.isFinite(Number(data.menitPerangkat))
+    ? Number(data.menitPerangkat)
+    : Number(data.menitServer);
   const isAfterUpacaraCutoff = data.kegiatan
     ? data.kegiatan.sudahFinal
     : Number.isFinite(serverMinutes) && serverMinutes >= cutoffMinutes;
@@ -463,7 +487,7 @@ export default function Dashboard({ user, onNavigate, addToast }) {
       </div>
 
       {/* Stock-Style Monthly Attendance Trend Chart */}
-      <StockTrendChart refreshKey={chartRefreshKey} />
+      <StockTrendChart />
 
       {/* Admin Quick Actions */}
       {user?.role === 'admin' && (

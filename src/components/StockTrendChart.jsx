@@ -73,6 +73,20 @@ export default function StockTrendChart({ refreshKey = 0 }) {
     fetchBulanan();
   }, [fetchBulanan, refreshKey, retryKey]);
 
+  useEffect(() => {
+    const interval = window.setInterval(fetchBulanan, 60000);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') fetchBulanan();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('online', onVisibility);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('online', onVisibility);
+    };
+  }, [fetchBulanan]);
+
   const currentData = activeFilter === 'ganjil'
     ? FULL_DATA.slice(0, 6)
     : activeFilter === 'genap'

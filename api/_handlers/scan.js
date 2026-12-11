@@ -1,5 +1,5 @@
 // scanMasuk, scanPulang, scanIzin — peraturan sama seperti Code.gs, tetapi:
-//  - masa diambil dari server (WIB), bukan dari HP guru;
+//  - masa diambil dari perangkat petugas dalam WIB, bukan jam server;
 //  - jendela masuk/pulang dan batas tepat waktu diambil dari jadual (Senin–Kamis / Jumat);
 //  - satu transaksi + kunci per siswa menggantikan LockService, dan UNIQUE menyekat scan berganda.
 import { formatDurasi, keMinit, masaWib } from '../_lib/masa.js';

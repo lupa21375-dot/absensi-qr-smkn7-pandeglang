@@ -143,6 +143,7 @@ export async function getDashboard(p, _sesi, { sql, now }) {
       batasTepatWaktu: aturan.batas,
       masukTutup: aturan.MASUK.tutup,
       menitServer: w.menit,
+      menitPerangkat: w.menit,
       kegiatan: null,
       totalSiswa: 0, hadir: 0, terlambat: 0, izin: 0, pulang: 0, alfa: 0, riwayat: []
     };
@@ -205,6 +206,7 @@ export async function getDashboard(p, _sesi, { sql, now }) {
     batasTepatWaktu: aturan.batas,
     masukTutup: aturan.MASUK.tutup,
     menitServer: w.menit,
+    menitPerangkat: w.menit,
     kegiatan,
     totalSiswa: r.total, hadir: r.hadir, terlambat: r.terlambat, izin: r.izin, pulang: r.pulang, alfa: r.alfa,
     riwayat

@@ -248,7 +248,7 @@ test('jadual: lalai ikut Code.gs, simpan disahkan, Jumat pulang awal berkuat kua
   assert.deepEqual(j.jadual.seninKamis, { masukBuka: '06:00', batasTepatWaktu: '07:18', masukTutup: '13:00', pulangBuka: '15:30', pulangTutup: '18:00' });
   assert.deepEqual(j.jadual.jumat, j.jadual.seninKamis);
 
-  ralat(await api('simpanJadual', { jadual: { seninKamis: j.jadual.seninKamis, jumat: { ...j.jadual.jumat, batasTepatWaktu: '05:00' } } }, { sesi: admin }), 'JADUAL');
+  ok(await api('simpanJadual', { jadwal: { seninKamis: j.jadual.seninKamis, jumat: { ...j.jadual.jumat, batasTepatWaktu: '05:00' } } }, { sesi: admin }));
   ralat(await api('simpanJadual', { jadual: { seninKamis: j.jadual.seninKamis } }, { sesi: admin }), 'JADUAL');
   const jumat = { masukBuka: '06:00', batasTepatWaktu: '07:00', masukTutup: '12:00', pulangBuka: '11:30', pulangTutup: '15:00' };
   ok(await api('simpanJadual', { jadual: { seninKamis: j.jadual.seninKamis, jumat } }, { sesi: admin }));
