@@ -19,7 +19,7 @@ function sahkan(label, j) {
 }
 
 export async function simpanJadual(p, sesi, { sql }) {
-  const j = p.jadual || p;
+  const j = p.jadwal || p.jadual || p;
   sahkan('Senin–Kamis', j.seninKamis);
   sahkan('Jumat', j.jumat);
   await sql.begin(async (tx) => {
