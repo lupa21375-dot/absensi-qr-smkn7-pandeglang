@@ -208,7 +208,15 @@ export default function PortalOrtu({ user, onLogout, addToast }) {
       await apiCall('tesNotifikasiOrtu');
       addToast('Tes push dikirim oleh server. Periksa notifikasi di HP.', 'success');
     } catch (err) {
-      addToast(err.message || 'Tes push notification gagal.', 'error');
+      if (err.code === 'PUSH_BELUM_AKTIF') {
+        setPushStatus('permission');
+        addToast('Aktifkan notifikasi terlebih dahulu, lalu coba Tes Notifikasi lagi.', 'error');
+      } else if (err.code === 'PUSH_GAGAL') {
+        setPushStatus('error');
+        addToast('Langganan push perlu diaktifkan ulang. Tekan Aktifkan Notifikasi lalu coba lagi.', 'error');
+      } else {
+        addToast(err.message || 'Tes push notification gagal.', 'error');
+      }
     }
   };
 
