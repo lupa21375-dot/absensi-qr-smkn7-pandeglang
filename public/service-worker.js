@@ -1,5 +1,5 @@
 // S-Absensi QR — SMKN 7 Pandeglang Service Worker
-const CACHE_NAME = 'sabsensi-cache-v5';
+const CACHE_NAME = 'sabsensi-cache-v6';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
@@ -66,8 +66,8 @@ self.addEventListener('push', (event) => {
     tag: payload.tag || 'sabsensi-push',
     url: new URL(payload.url || './', self.registration.scope).href
   };
-  const icon = new URL('./logo.png', self.registration.scope).href;
-  const badge = new URL('./logo.png', self.registration.scope).href;
+  const icon = new URL('./logo-sekolah.png', self.registration.scope).href;
+  const badge = new URL('./logo-aplikasi.png', self.registration.scope).href;
 
   event.waitUntil((async () => {
     await self.registration.showNotification(notification.title, {

@@ -1,5 +1,5 @@
 // Jadual gerbang (dahulu localStorage setiap peranti, kini satu untuk semua) dan cekHariAktif.
-import { keMinit, masaWib } from '../_lib/masa.js';
+import { masaWib } from '../_lib/masa.js';
 import { RalatApi } from '../_lib/respons.js';
 import { aturanHari, bacaJadual, jendelaTerbuka, petaLibur, statusHari } from '../_lib/umum.js';
 
@@ -15,12 +15,6 @@ function sahkan(label, j) {
   if (!j || typeof j !== 'object') throw new RalatApi(`Jadual ${label} wajib diisi`, 'JADUAL');
   for (const m of MEDAN) {
     if (!RE_JAM.test(String(j[m] ?? ''))) throw new RalatApi(`Jam ${m} (${label}) harus HH:mm`, 'JADUAL');
-  }
-  if (!(keMinit(j.masukBuka) <= keMinit(j.batasTepatWaktu) && keMinit(j.batasTepatWaktu) <= keMinit(j.masukTutup))) {
-    throw new RalatApi(`Jadual ${label}: urutan harus buka ≤ batas tepat waktu ≤ tutup masuk`, 'JADUAL');
-  }
-  if (keMinit(j.pulangBuka) >= keMinit(j.pulangTutup)) {
-    throw new RalatApi(`Jadual ${label}: jam buka pulang harus sebelum jam tutup pulang`, 'JADUAL');
   }
 }
 

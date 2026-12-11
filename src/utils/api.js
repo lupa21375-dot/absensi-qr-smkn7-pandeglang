@@ -88,11 +88,16 @@ const pad = (n) => String(n).padStart(2, '0');
 
 export function getDeviceTime() {
   const d = new Date();
+  const hari = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'][d.getDay()];
+  const bulan = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'][d.getMonth()];
   return {
     jam: `${pad(d.getHours())}.${pad(d.getMinutes())}.${pad(d.getSeconds())}`,
     jamDisplay: `${pad(d.getHours())}:${pad(d.getMinutes())}`,
     tgl: `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`,
     iso: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`,
+    hari,
+    bulan,
+    tahun: d.getFullYear(),
     menit: d.getHours() * 60 + d.getMinutes()
   };
 }
@@ -129,6 +134,11 @@ export async function apiCall(action, params = {}, session = null) {
   const sesi = session || LS.get('absen_session');
   const headers = { 'Content-Type': 'application/json' };
   if (sesi) headers.Authorization = `Bearer ${sesi}`;
+  const body = {
+    action,
+    ...params,
+    _perangkat: getDeviceTime()
+  };
 
   try {
     if (
@@ -142,7 +152,8 @@ export async function apiCall(action, params = {}, session = null) {
     const res = await fetch(CONFIG.URL_API, {
       method: 'POST',
       headers,
-      body: JSON.stringify({ action, ...params })
+      cache: 'no-store',
+      body: JSON.stringify(body)
     });
 
     let data;

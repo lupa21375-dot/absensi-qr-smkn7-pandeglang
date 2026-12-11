@@ -90,8 +90,8 @@ export default function CetakQR({ addToast }) {
       )}
 
       {/* Control Bar (hidden during print) */}
-      <div className="card p-4 sm:p-5 flex flex-col sm:flex-row items-center justify-between gap-3 no-print">
-        <div className="flex items-center gap-2.5 w-full sm:w-auto">
+      <div className="card p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 no-print min-w-0">
+        <div className="flex items-center gap-2.5 w-full lg:w-auto min-w-0">
           <label className="text-xs font-semibold text-slate-500 whitespace-nowrap">Pilih Kelas:</label>
           <select
             value={selectedClass}
@@ -107,11 +107,11 @@ export default function CetakQR({ addToast }) {
           </select>
         </div>
 
-        <p className="text-[11px] text-slate-500">
+        <p className="text-[11px] text-slate-500 lg:flex-1 lg:text-center">
           Pilih “Semua Kelas” untuk membuat seluruh kartu. Pemilihan per kelas lebih ringan untuk dicetak.
         </p>
 
-        <div className="flex items-center gap-2 w-full sm:w-auto">
+        <div className="flex items-stretch sm:items-center gap-2 w-full sm:w-auto flex-wrap lg:flex-nowrap">
           <button
             onClick={loadError ? loadStudents : generateCards}
             disabled={generating}

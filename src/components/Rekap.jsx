@@ -12,7 +12,7 @@ import {
   Printer,
   ChevronDown
 } from 'lucide-react';
-import { apiCall, getDeviceTime } from '../utils/api';
+import { apiCall } from '../utils/api';
 
 export default function Rekap({ user, addToast }) {
   const [period, setPeriod] = useState('h'); // h = hari ini, m = minggu ini, b = bulan ini, c = custom

@@ -226,6 +226,22 @@
 }
 
 /* QR Card Print Layout */
+.qr-card-item {
+  max-width: calc(100vw - 32px) !important;
+  box-sizing: border-box;
+}
+
+@media (max-width: 420px) {
+  .cards-print-grid {
+    padding-inline: 4px;
+  }
+
+  .qr-card-item {
+    transform: scale(0.92);
+    transform-origin: top center;
+  }
+}
+
 @media print {
   @page {
     size: A4 portrait;

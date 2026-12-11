@@ -1,22 +1,22 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { Suspense, lazy, useState, useEffect, useRef, useCallback } from 'react';
 import gsap from 'gsap';
 import SplashScreen from './components/SplashScreen';
 import Login from './components/Login';
 import Sidebar from './components/Sidebar';
 import BottomBar from './components/BottomBar';
 import Header from './components/Header';
-import Dashboard from './components/Dashboard';
-import Scanner from './components/Scanner';
-import Siswa from './components/Siswa';
-import Riwayat from './components/Riwayat';
-import Rekap from './components/Rekap';
-import KelolaAkun from './components/KelolaAkun';
-import HariLibur from './components/HariLibur';
-import CetakQR from './components/CetakQR';
-import Database from './components/Database';
-import PusatBantuan from './components/PusatBantuan';
-import Pengaturan from './components/Pengaturan';
-import PortalOrtu from './components/PortalOrtu';
+const Dashboard = lazy(() => import('./components/Dashboard'));
+const Scanner = lazy(() => import('./components/Scanner'));
+const Siswa = lazy(() => import('./components/Siswa'));
+const Riwayat = lazy(() => import('./components/Riwayat'));
+const Rekap = lazy(() => import('./components/Rekap'));
+const KelolaAkun = lazy(() => import('./components/KelolaAkun'));
+const HariLibur = lazy(() => import('./components/HariLibur'));
+const CetakQR = lazy(() => import('./components/CetakQR'));
+const Database = lazy(() => import('./components/Database'));
+const PusatBantuan = lazy(() => import('./components/PusatBantuan'));
+const Pengaturan = lazy(() => import('./components/Pengaturan'));
+const PortalOrtu = lazy(() => import('./components/PortalOrtu'));
 import ToastContainer from './components/Toast';
 import { LS, EVENT_SESI_TAMAT, syncJadual } from './utils/api';
 
@@ -126,36 +126,49 @@ export default function App() {
     return (
       <div className="min-h-screen w-full overflow-y-auto px-4 pt-5 pb-16 bg-surface">
         <ToastContainer toasts={toasts} removeToast={removeToast} />
-        <PortalOrtu user={user} onLogout={() => handleLogout()} addToast={addToast} />
+        <Suspense fallback={<div className="py-16 text-center text-sm font-semibold text-slate-500">Memuat portal wali murid...</div>}>
+          <PortalOrtu user={user} onLogout={() => handleLogout()} addToast={addToast} />
+        </Suspense>
       </div>
     );
   }
 
   // Render view by active tab
   const renderTabContent = () => {
+    let content;
     switch (currentTab) {
       case 'dash':
-        return <Dashboard user={user} onNavigate={setCurrentTab} addToast={addToast} />;
+        content = <Dashboard user={user} onNavigate={setCurrentTab} addToast={addToast} />;
+        break;
       case 'scan':
-        return <Scanner user={user} addToast={addToast} />;
+        content = <Scanner user={user} addToast={addToast} />;
+        break;
       case 'siswa':
-        return <Siswa user={user} addToast={addToast} />;
+        content = <Siswa user={user} addToast={addToast} />;
+        break;
       case 'riwayat':
-        return <Riwayat user={user} addToast={addToast} />;
+        content = <Riwayat user={user} addToast={addToast} />;
+        break;
       case 'rekap':
-        return <Rekap user={user} addToast={addToast} />;
+        content = <Rekap user={user} addToast={addToast} />;
+        break;
       case 'akun':
-        return <KelolaAkun user={user} addToast={addToast} />;
+        content = <KelolaAkun user={user} addToast={addToast} />;
+        break;
       case 'libur':
-        return <HariLibur user={user} addToast={addToast} />;
+        content = <HariLibur user={user} addToast={addToast} />;
+        break;
       case 'qr':
-        return <CetakQR user={user} addToast={addToast} />;
+        content = <CetakQR user={user} addToast={addToast} />;
+        break;
       case 'db':
-        return <Database user={user} addToast={addToast} />;
+        content = <Database user={user} addToast={addToast} />;
+        break;
       case 'bantuan':
-        return <PusatBantuan user={user} />;
+        content = <PusatBantuan user={user} />;
+        break;
       case 'set':
-        return (
+        content = (
           <Pengaturan
             user={user}
             onLogout={() => handleLogout()}
@@ -164,9 +177,15 @@ export default function App() {
             addToast={addToast}
           />
         );
+        break;
       default:
-        return <Dashboard user={user} onNavigate={setCurrentTab} addToast={addToast} />;
+        content = <Dashboard user={user} onNavigate={setCurrentTab} addToast={addToast} />;
     }
+    return (
+      <Suspense fallback={<div className="py-16 text-center text-sm font-semibold text-slate-500">Memuat halaman...</div>}>
+        {content}
+      </Suspense>
+    );
   };
 
   return (

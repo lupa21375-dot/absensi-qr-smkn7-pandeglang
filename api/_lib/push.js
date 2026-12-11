@@ -129,7 +129,7 @@ export async function kirimPushAbsensi(sql, siswa, mode, waktu, detail = {}) {
     }
 
     const hasil = await kirimKeBaris(sql, rows, {
-      title: 'Absensi siswa — SMKN 7 Pandeglang',
+      title: 'S-Absensi QR | SMKN 7 Pandeglang',
       body,
       tag: `absensi-${siswa.kode}-${mode}-${Date.now()}`,
       url: './'

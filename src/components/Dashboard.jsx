@@ -14,7 +14,7 @@ import {
   AlertCircle,
   RefreshCw
 } from 'lucide-react';
-import { apiCall, getTodayScheduleRules } from '../utils/api';
+import { apiCall, getDeviceTime, getTodayScheduleRules } from '../utils/api';
 import StockTrendChart from './StockTrendChart';
 
 export default function Dashboard({ user, onNavigate, addToast }) {
@@ -44,7 +44,11 @@ export default function Dashboard({ user, onNavigate, addToast }) {
       setLoading(true);
       const res = await apiCall(
         'getDashboard',
-        { limitRiwayat: 30 }, // tarikh "hari ini" ditentukan server (WIB)
+        {
+          tanggal: getDeviceTime().iso,
+          limitRiwayat: 30,
+          _cb: isManual ? Date.now() : undefined
+        },
         user?.sesi
       );
       setData(res);

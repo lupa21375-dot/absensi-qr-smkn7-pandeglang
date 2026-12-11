@@ -40,6 +40,19 @@ export function masaWib(date = new Date()) {
   };
 }
 
+// Ambil waktu/tanggal dari perangkat klien. Nilai server hanya dipakai sebagai fallback
+// ketika permintaan lama tidak mengirim metadata perangkat.
+export function masaDariPerangkat(perangkat, fallbackNow = new Date()) {
+  const iso = String(perangkat?.iso ?? '').trim();
+  const jam = String(perangkat?.jam ?? '').replace(/\./g, ':');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso) || !/^\d{1,2}:\d{2}(?::\d{2})?$/.test(jam)) {
+    return fallbackNow;
+  }
+  const [h, m, s = '0'] = jam.split(':');
+  const date = new Date(`${iso}T${h.padStart(2, '0')}:${m.padStart(2, '0')}:${s.padStart(2, '0')}+07:00`);
+  return Number.isNaN(date.getTime()) ? fallbackNow : date;
+}
+
 // '07:15' atau '07:15:00' → minit sejak tengah malam.
 export function keMinit(waktu) {
   const [h, m] = String(waktu).split(':').map(Number);

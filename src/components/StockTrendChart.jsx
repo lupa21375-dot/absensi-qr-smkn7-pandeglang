@@ -35,7 +35,7 @@ export default function StockTrendChart({ refreshKey = 0 }) {
     const requestId = ++requestIdRef.current;
     setLoadingChart(true);
     try {
-      const res = await apiCall('getRekapBulanan');
+      const res = await apiCall('getRekapBulanan', { _cb: Date.now() });
       if (requestId !== requestIdRef.current) return;
       if (res && res.data && Array.isArray(res.data) && res.data.length > 0) {
         // Merge template dengan data real dari API

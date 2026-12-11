@@ -4,7 +4,7 @@
 // Sesi dihantar melalui header "Authorization: Bearer <sesi>" (atau medan "sesi" dalam body).
 import { bacaSesi } from './_lib/auth.js';
 import { db } from './_lib/db.js';
-import { masaWib } from './_lib/masa.js';
+import { masaDariPerangkat, masaWib } from './_lib/masa.js';
 import { berjaya, gagal, RalatApi } from './_lib/respons.js';
 import { ADMIN, STAF } from './_lib/umum.js';
 import * as akun from './_handlers/akun.js';
@@ -87,10 +87,12 @@ function ipDari(request) {
 export async function jalankan(request, now = new Date()) {
   try {
     const body = await bacaBody(request);
-    const { action, sesi: sesiBody, ...params } = body;
+    const { action, sesi: sesiBody, _perangkat, ...params } = body;
     // Medan lama yang tidak digunakan lagi: token tetap, dan jam/tanggal dari peranti.
     delete params.token;
     delete params.jam;
+
+    const nowPerangkat = masaDariPerangkat(_perangkat, now);
 
     const entri = AKSI[action];
     if (!entri) throw new RalatApi(`Action tidak dikenal: ${action || '(kosong)'}`, 'ACTION', 404);
@@ -105,7 +107,7 @@ export async function jalankan(request, now = new Date()) {
       }
     }
 
-    return berjaya(await handler(params, sesi, { sql, now, ip: ipDari(request) }));
+    return berjaya(await handler(params, sesi, { sql, now: nowPerangkat, ip: ipDari(request) }));
   } catch (err) {
     if (err instanceof RalatApi) return gagal(err.message, err.kode, err.httpStatus, err.data);
     console.error('[api] ralat tidak dijangka:', err);
